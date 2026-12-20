@@ -976,6 +976,15 @@ export type Database = {
         Args: { p_text: string }
         Returns: string
       }
+      patient_directory_stats: {
+        Args: { p_month_start: string }
+        Returns: {
+          total: number
+          new_this_month: number
+          upcoming_patients: number
+          active_treatment_patients: number
+        }[]
+      }
       regenerate_clinic_invitation: {
         Args: { p_invitation_id: string }
         Returns: Json

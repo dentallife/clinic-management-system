@@ -617,38 +617,20 @@ export async function loadPatientDirectoryStats(
   monthStartIso: string,
 ): Promise<PatientDirectoryStats> {
   if (!supabase) throw new Error("Database client is not configured.")
-  const nowIso = new Date().toISOString()
-  const [totalResult, newResult, upcomingResult, treatmentsResult] = await Promise.all([
-    supabase
-      .from("patients")
-      .select("id", { count: "exact", head: true })
-      .is("archived_at", null),
-    supabase
-      .from("patients")
-      .select("id", { count: "exact", head: true })
-      .is("archived_at", null)
-      .gte("created_at", monthStartIso),
-    supabase
-      .from("appointments")
-      .select("patient_id")
-      .eq("status", "scheduled")
-      .gte("start_at", nowIso)
-      .limit(2000),
-    supabase
-      .from("treatments")
-      .select("patient_id")
-      .neq("status", "completed")
-      .limit(2000),
-  ])
-  if (totalResult.error) throw totalResult.error
-  if (newResult.error) throw newResult.error
-  if (upcomingResult.error) throw upcomingResult.error
-  if (treatmentsResult.error) throw treatmentsResult.error
+  // Exact distinct counts from SQL (patient_directory_stats). The
+  // previous client-side computation over .limit(2000) id fetches
+  // silently undercounted once future bookings passed 2,000 rows.
+  const { data, error } = await supabase.rpc("patient_directory_stats", {
+    p_month_start: monthStartIso,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error("Database client is not configured.")
   return {
-    total: totalResult.count ?? 0,
-    newThisMonth: newResult.count ?? 0,
-    upcomingPatients: new Set((upcomingResult.data ?? []).map((r) => r.patient_id)).size,
-    activeTreatmentPatients: new Set((treatmentsResult.data ?? []).map((r) => r.patient_id)).size,
+    total: Number(row.total ?? 0),
+    newThisMonth: Number(row.new_this_month ?? 0),
+    upcomingPatients: Number(row.upcoming_patients ?? 0),
+    activeTreatmentPatients: Number(row.active_treatment_patients ?? 0),
   }
 }
 

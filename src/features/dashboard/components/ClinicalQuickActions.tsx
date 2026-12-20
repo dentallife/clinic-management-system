@@ -22,10 +22,11 @@ export function ClinicalQuickActions({
   onNewVisit: () => void
   className?: string
 }) {
-  // Mobile-first: three equal icon-over-label tiles; from @sm the
-  // horizontal desktop tile with description and arrow takes over.
+  // Mobile-first: stacked horizontal rows below @sm (labels fit at
+  // 320px), three icon-over-label tiles from @sm, and the horizontal
+  // desktop tile with description and arrow from @lg.
   const tileClass =
-    "group flex min-h-[80px] w-full flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-center transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 active:scale-[0.97] motion-reduce:active:scale-100 @lg:min-h-[72px] @lg:flex-row @lg:justify-start @lg:gap-3.5 @lg:px-4 @lg:py-3.5 @lg:text-left"
+    "group flex min-h-16 w-full flex-row items-center gap-3 rounded-xl px-3.5 py-3 text-left transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 active:scale-[0.97] motion-reduce:active:scale-100 @sm:min-h-[80px] @sm:flex-col @sm:justify-center @sm:gap-1.5 @sm:px-2 @sm:text-center @lg:min-h-[72px] @lg:flex-row @lg:justify-start @lg:gap-3.5 @lg:px-4 @lg:py-3.5 @lg:text-left"
 
   const arrow = (accentClass?: string) => (
     <ArrowRight
@@ -41,7 +42,7 @@ export function ClinicalQuickActions({
     "flex size-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 ease-[var(--ease-out)] motion-safe:group-hover:-translate-y-px"
 
   return (
-    <section aria-label="Quick actions" className={cn("grid grid-cols-3 gap-2.5 @lg:gap-3", className)}>
+    <section aria-label="Quick actions" className={cn("grid grid-cols-1 gap-2.5 @sm:grid-cols-3 @lg:gap-3", className)}>
       {showNewPatient && (
         <Link
           to="/patients/new"
@@ -53,11 +54,11 @@ export function ClinicalQuickActions({
           <span className={cn(iconBox, "bg-primary text-on-primary")}>
             <UserPlus aria-hidden="true" className="size-5" />
           </span>
-          <span className="w-full min-w-0 text-center @lg:w-auto @lg:text-left">
-            <span className="block max-w-full text-[13px] leading-4 font-semibold text-primary-hover @lg:truncate @lg:text-sm @lg:leading-5">
+          <span className="w-full min-w-0 @sm:text-center @lg:w-auto @lg:text-left">
+            <span className="block max-w-full truncate text-sm font-semibold leading-5 text-primary-hover @sm:text-[13px] @sm:leading-4 @lg:text-sm @lg:leading-5">
               New patient
             </span>
-            <span className="hidden truncate text-xs leading-4 text-text-muted @lg:block">
+            <span className="block truncate text-xs leading-4 text-text-muted @sm:hidden @lg:block">
               Register a patient.
             </span>
           </span>
@@ -77,12 +78,12 @@ export function ClinicalQuickActions({
           <span className={cn(iconBox, "bg-cat-violet-soft text-cat-violet")}>
             <CalendarPlus aria-hidden="true" className="size-5" />
           </span>
-          <span className="w-full min-w-0 text-center @lg:w-auto @lg:text-left">
-            <span className="block max-w-full text-[13px] leading-4 font-medium transition-colors duration-150 group-hover:text-cat-violet @lg:truncate @lg:text-sm @lg:leading-5">
-              <span className="@lg:hidden">Appointment</span>
-              <span className="hidden @lg:inline">New appointment</span>
+          <span className="w-full min-w-0 @sm:text-center @lg:w-auto @lg:text-left">
+            <span className="block max-w-full truncate text-sm font-medium leading-5 transition-colors duration-150 group-hover:text-cat-violet @sm:text-[13px] @sm:leading-4 @lg:text-sm @lg:leading-5">
+              <span className="hidden @sm:inline @lg:hidden">Appointment</span>
+              <span className="inline @sm:hidden @lg:inline">New appointment</span>
             </span>
-            <span className="hidden truncate text-xs leading-4 text-text-muted @lg:block">
+            <span className="block truncate text-xs leading-4 text-text-muted @sm:hidden @lg:block">
               Schedule a consultation.
             </span>
           </span>
@@ -102,11 +103,11 @@ export function ClinicalQuickActions({
           <span className={cn(iconBox, "bg-cat-teal-soft text-cat-teal")}>
             <Stethoscope aria-hidden="true" className="size-5" />
           </span>
-          <span className="w-full min-w-0 text-center @lg:w-auto @lg:text-left">
-            <span className="block max-w-full text-[13px] leading-4 font-medium transition-colors duration-150 group-hover:text-cat-teal @lg:truncate @lg:text-sm @lg:leading-5">
+          <span className="w-full min-w-0 @sm:text-center @lg:w-auto @lg:text-left">
+            <span className="block max-w-full truncate text-sm font-medium leading-5 transition-colors duration-150 group-hover:text-cat-teal @sm:text-[13px] @sm:leading-4 @lg:text-sm @lg:leading-5">
               New visit
             </span>
-            <span className="hidden truncate text-xs leading-4 text-text-muted @lg:block">
+            <span className="block truncate text-xs leading-4 text-text-muted @sm:hidden @lg:block">
               Record a walk-in or consultation.
             </span>
           </span>

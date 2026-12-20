@@ -610,6 +610,20 @@ export function DashboardPage() {
                   </li>
                 ))}
               </ul>
+            ) : walkInSearchQuery.isError ? (
+              <div className="py-3">
+                <p role="alert" className="text-sm text-danger-text">
+                  Couldn’t search patients right now.
+                </p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mt-1.5 -ml-2"
+                  onClick={() => void walkInSearchQuery.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
             ) : walkInSearchQuery.isFetching ? (
               <p className="py-3 text-sm text-muted-foreground">Searching…</p>
             ) : (

@@ -1,5 +1,6 @@
 import * as React from "react"
-import { CheckCircle2, ChevronDown, Clock3, UserCheck, X, XCircle } from "lucide-react"
+import { CheckCircle2, ChevronDown, Clock3, Inbox, UserCheck, X, XCircle } from "lucide-react"
+import { EmptyState } from "@/shared/ui/composites/empty-state"
 import { formatKolkataDateTime as formatKolkataDate, getTodayInKolkata, isoToKolkataParts } from "@/shared/lib/date"
 import { Badge } from "@/shared/ui/primitives/badge"
 import { Button } from "@/shared/ui/primitives/button"
@@ -312,6 +313,14 @@ export function AccessRequests({
               </ul>
             ))}
         </section>
+      )}
+
+      {pendingRequests.length === 0 && reviewedRequests.length === 0 && (
+        <EmptyState
+          icon={<Inbox className="size-6" />}
+          title="No access requests"
+          description="People who request access to DentalLife will appear here for review."
+        />
       )}
 
       <RequestReviewDrawer

@@ -1715,6 +1715,29 @@ export function PatientRecordPage() {
                 }
               />
             ) : (
+              <>
+                {historyRequested && amendmentsQuery.isPending && (
+                  <div className="mb-3 flex items-center gap-2">
+                    <Skeleton className="h-4 w-44" />
+                    <span className="sr-only" role="status">
+                      Loading amendment history…
+                    </span>
+                  </div>
+                )}
+                {historyRequested && amendmentsQuery.isError && (
+                  <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p role="alert" className="text-sm text-danger-text">
+                      Couldn’t load amendment history.
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void amendmentsQuery.refetch()}
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                )}
               <ol className="relative ml-1.5 border-l border-border">
                 {visits.map((visit, index) => (
                   <VisitEntry
@@ -1726,6 +1749,7 @@ export function PatientRecordPage() {
                   />
                 ))}
               </ol>
+              </>
             )}
           </Section>
 

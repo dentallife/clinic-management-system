@@ -1117,7 +1117,7 @@ export function PatientsPage() {
                   {metric.label}
                 </span>
                 <span className="block font-heading text-[22px] leading-6 font-semibold tabular-nums">
-                  {metric.value ?? "—"}
+                  {metric.value == null ? "—" : metric.value.toLocaleString("en-IN")}
                 </span>
               </span>
               {isActive && (
