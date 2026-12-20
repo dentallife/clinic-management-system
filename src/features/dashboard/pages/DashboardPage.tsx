@@ -610,7 +610,7 @@ export function DashboardPage() {
                   </li>
                 ))}
               </ul>
-            ) : walkInSearchQuery.isError ? (
+            ) : walkInSearchQuery.isError || walkInSearchQuery.failureCount > 0 ? (
               <div className="py-3">
                 <p role="alert" className="text-sm text-danger-text">
                   Couldn’t search patients right now.
