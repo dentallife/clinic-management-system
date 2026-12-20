@@ -43,10 +43,30 @@ function renderPalette(path = "/patients") {
 }
 
 function installSearch(rows: typeof RECENT | (() => typeof RECENT)) {
+  const resolveRows = () => (typeof rows === "function" ? rows() : rows)
   server.use(
-    http.get(`${TEST_SUPABASE_URL}/rest/v1/patients`, () =>
-      HttpResponse.json(typeof rows === "function" ? rows() : rows),
-    ),
+    // Server-side palette search (Breakpoint II): honour p_query so
+    // typed filtering behaves like the real RPC.
+    http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/patient_palette_search`, async ({ request }) => {
+      const body = (await request.json()) as { p_query?: string | null }
+      const q = (body.p_query ?? "").trim().toLowerCase()
+      const all = resolveRows().map((r) => ({
+        id: r.id,
+        op_number: r.op_number,
+        full_name: r.full_name,
+        phone: r.phone,
+        phone_secondary: null,
+        sex: null,
+        date_of_birth: null,
+        legacy_age_years: null,
+        legacy_age_recorded_at: null,
+        archived_at: null,
+        updated_at: "2026-12-10T00:00:00.000Z",
+        last_visit_at: null,
+        has_appointment_today: false,
+      }))
+      return HttpResponse.json(q ? all.filter((r) => r.full_name.toLowerCase().includes(q)) : all)
+    }),
     http.get(`${TEST_SUPABASE_URL}/rest/v1/visits`, () => HttpResponse.json([])),
     http.get(`${TEST_SUPABASE_URL}/rest/v1/appointments`, () => HttpResponse.json([])),
     http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/search_clinical_text`, () =>
@@ -106,7 +126,7 @@ describe("PatientCommandPalette", () => {
   test("surfaces search failures instead of silently emptying", async () => {
     const user = userEvent.setup()
     server.use(
-      http.get(`${TEST_SUPABASE_URL}/rest/v1/patients`, () =>
+      http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/patient_palette_search`, () =>
         HttpResponse.json({ message: "network down" }, { status: 500 }),
       ),
     )

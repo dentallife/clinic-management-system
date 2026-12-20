@@ -11,7 +11,6 @@ export {
 } from "./api/visits"
 export {
   ClinicalVisitDialog,
-  type ConsultationAppointment,
   type ConsultationPatient,
 } from "./components/ClinicalVisitDialog"
 export type {

@@ -31,7 +31,7 @@ import { Spinner } from "@/shared/ui/primitives/spinner"
 import { loadPatient } from "../api/patients"
 import {
   getRecentPatients,
-  loadPalettePatientIndex,
+  loadPalettePatientSearch,
   loadTodayPaletteAppointments,
   recordPaletteSelection,
   recordRecentPatient,
@@ -39,16 +39,15 @@ import {
   searchClinicalText,
 } from "../api/patient-search"
 import {
-  buildPatientIndex,
   getHighlightRanges,
   isAmbiguousTopPair,
-  searchPatientIndex,
+  scorePaletteServerHits,
   type ScoredPatientHit,
 } from "../api/patient-search-engine"
 import { Badge } from "@/shared/ui/primitives/badge"
 import { patientsKeys, patientsListPolicy, patientRecordPolicy } from "../api/query-keys"
 import { useAuth, type Capability } from "@/features/auth"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { ANONYMOUS_IDENTITY } from "@/shared/lib/query-identity"
 import { formatKolkataDateTime } from "@/shared/lib/date"
 
@@ -305,61 +304,21 @@ export function PatientCommandPalette({
     if (!query) queryStartedAtRef.current = null
   }, [query])
 
-  const queryClient = useQueryClient()
-  // Warm the patient index during idle time so the first palette open
-  // does not wait on the directory fetch.
-  React.useEffect(() => {
-    if (!canViewPatients || !isSupabaseConfigured) return
-    let cancelled = false
-    const run = () => {
-      if (cancelled) return
-      void queryClient.prefetchQuery({
-        queryKey: ["command-palette", "patient-index", identity],
-        queryFn: ({ signal }) => loadPalettePatientIndex(signal),
-        staleTime: 60_000,
-      })
-    }
-    const ricWindow = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-      cancelIdleCallback?: (id: number) => void
-    }
-    if (ricWindow.requestIdleCallback && ricWindow.cancelIdleCallback) {
-      const id = ricWindow.requestIdleCallback(run, { timeout: 4000 })
-      return () => {
-        cancelled = true
-        ricWindow.cancelIdleCallback?.(id)
-      }
-    }
-    const timer = window.setTimeout(run, 1500)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [canViewPatients, identity, queryClient])
-
-  const indexQuery = useQuery({
-    queryKey: ["command-palette", "patient-index", identity],
-    queryFn: ({ signal }) => loadPalettePatientIndex(signal),
-    enabled: open && canViewPatients && isSupabaseConfigured,
-    staleTime: 60_000,
-    gcTime: 5 * 60_000,
-    refetchOnWindowFocus: true,
+  // Server-side patient search (Breakpoint II): debounced query
+  // keyed reads — React Query aborts/supersedes stale requests, so
+  // rapid typing never shows stale results. No client index cap.
+  const patientSearchQuery = useQuery({
+    queryKey: ["command-palette", "patient-search", identity, debouncedQuery],
+    queryFn: ({ signal }) => loadPalettePatientSearch(debouncedQuery, signal),
+    enabled: open && canViewPatients && isSupabaseConfigured && debouncedQuery.trim().length >= 1,
+    ...patientsListPolicy,
   })
 
-  const patientIndex = React.useMemo(
-    () =>
-      indexQuery.data
-        ? buildPatientIndex(indexQuery.data.rows, indexQuery.data.lastVisitById)
-        : null,
-    [indexQuery.data],
-  )
-
   const hits: ScoredPatientHit[] = React.useMemo(() => {
-    if (!patientIndex || !committedQuery) return []
-    return searchPatientIndex(patientIndex, committedQuery, {
-      todayIds: indexQuery.data?.todayPatientIds,
-    })
-  }, [patientIndex, committedQuery, indexQuery.data])
+    if (!debouncedQuery || debouncedQuery !== committedQuery) return []
+    const rows = patientSearchQuery.data ?? []
+    return scorePaletteServerHits(rows, committedQuery)
+  }, [patientSearchQuery.data, debouncedQuery, committedQuery])
 
   const todayQuery = useQuery({
     queryKey: ["command-palette", "today-appointments", identity],
@@ -406,7 +365,7 @@ export function PatientCommandPalette({
   const recentPatients =
     authState.status === "ready" && !committedQuery ? getRecentPatients(authState.userId) : []
 
-  const error = indexQuery.isError
+  const error = patientSearchQuery.isError
     ? "Could not search. Check your connection — commands below still work."
     : null
 
@@ -536,7 +495,7 @@ export function PatientCommandPalette({
     !serverSettled ||
     clinicalQuery.isFetching ||
     appointmentsQuery.isFetching ||
-    (!patientIndex && indexQuery.isFetching && committedQuery.length > 0)
+    (patientSearchQuery.isFetching && committedQuery.length > 0)
 
   const availableValues = [
     ...(showContextual && currentPatient

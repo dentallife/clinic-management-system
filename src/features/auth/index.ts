@@ -40,7 +40,6 @@ export {
   recordPasskeyPromptShown,
   sanitizePasskeyAdoptionState,
   shouldPromptPasskey,
-  type PasskeyAdoptionState,
   type PasskeyAdoptionStatus,
 } from "./api/passkey-adoption.ts"
 export {
@@ -51,12 +50,10 @@ export {
 } from "./providers/use-passkey-registration.ts"
 export {
   PasskeyAdoptionPanel,
-  type PasskeyAdoptionPanelProps,
   type PasskeyAdoptionSurface,
 } from "./components/PasskeyAdoptionPanel.tsx"
 export {
   PasskeyAdoptionModal,
-  type PasskeyAdoptionModalProps,
 } from "./components/PasskeyAdoptionModal.tsx"
 export { PasskeyAdoptionGate } from "./components/PasskeyAdoptionGate.tsx"
-export { PasswordStrengthMeter, type PasswordRequirement } from "./components/PasswordStrength.tsx"
+export { PasswordStrengthMeter } from "./components/PasswordStrength.tsx"

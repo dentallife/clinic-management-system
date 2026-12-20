@@ -634,6 +634,81 @@ export async function loadPatientDirectoryStats(
   }
 }
 
+export interface DirectoryPatientRow {
+  id: string
+  op_number: string
+  full_name: string
+  date_of_birth: string | null
+  legacy_age_years: number | null
+  legacy_age_recorded_at: string | null
+  sex: string | null
+  phone: string | null
+  phone_secondary: string | null
+  created_at: string
+  updated_at: string
+  last_visit_at: string | null
+  next_start_at: string | null
+  next_reason: string | null
+  past_due_start_at: string | null
+  past_due_count: number
+  has_active_treatment: boolean
+  active_treatment_type: string | null
+}
+
+export interface DirectoryRowResult extends DirectoryPatientRow {
+  total_count: number
+}
+
+/**
+ * Server-side directory query (Breakpoint II): all filters, ranking,
+ * extras and the exact total in one RPC round trip. Replaces the
+ * capped client id-lists and the 200-row client window — matching
+ * patients are never truncated by an intermediate collection.
+ */
+export async function loadPatientDirectoryRpc(params: {
+  query?: string
+  quickFilter?: string
+  sex?: string
+  createdAfter?: string
+  createdBefore?: string
+  ageMin?: number | null
+  ageMax?: number | null
+  lastVisitFrom?: string
+  lastVisitTo?: string
+  pastDueOnly?: boolean
+  noVisitsOnly?: boolean
+  sortColumn?: string
+  sortDir?: "asc" | "desc"
+  limit: number
+  offset: number
+}): Promise<{ rows: DirectoryPatientRow[]; totalCount: number }> {
+  if (!supabase) throw new Error("Database client is not configured.")
+  const { data, error } = await supabase.rpc("patient_directory", {
+    p_query: params.query?.trim() ? params.query : null,
+    p_quick_filter: params.quickFilter ?? "all",
+    p_sex: params.sex ?? null,
+    p_created_after: params.createdAfter ?? null,
+    p_created_before: params.createdBefore ?? null,
+    p_age_min: params.ageMin ?? null,
+    p_age_max: params.ageMax ?? null,
+    p_last_visit_from: params.lastVisitFrom ?? null,
+    p_last_visit_to: params.lastVisitTo ?? null,
+    p_past_due_only: params.pastDueOnly ?? false,
+    p_no_visits_only: params.noVisitsOnly ?? false,
+    p_sort: params.sortColumn ?? "updated_at",
+    p_sort_dir: params.sortDir ?? "desc",
+    p_limit: params.limit,
+    p_offset: params.offset,
+  })
+  if (error) throw error
+  const typed = (data ?? []) as unknown as DirectoryRowResult[]
+  const totalCount = Number(typed.find((r) => r.total_count != null)?.total_count ?? 0)
+  const rows = typed
+    .filter((r) => r.id != null)
+    .map(({ total_count: _t, ...row }) => row as DirectoryPatientRow)
+  return { rows, totalCount }
+}
+
 /** Patient ids with an upcoming (future scheduled) appointment, bounded. */
 export async function loadUpcomingPatientIds(): Promise<string[]> {
   if (!supabase) return []
@@ -728,11 +803,37 @@ function kolkataTodayBounds(): { startIso: string; endIso: string } {
   return { startIso, endIso }
 }
 
+export interface PaletteServerRow extends PalettePatientRow {
+  last_visit_at: string | null
+  has_appointment_today: boolean
+}
+
+/**
+ * Server-side palette patient search (Breakpoint II): bounded
+ * 25-row matches from SQL — no more 5,000-patient client index cap.
+ * Empty queries return the most-recently-updated slice (the
+ * palette's recents/today groups still render from their own
+ * sources; this list only feeds patient hits).
+ */
+export async function loadPalettePatientSearch(
+  query: string,
+  signal?: AbortSignal,
+): Promise<PaletteServerRow[]> {
+  if (!supabase) throw new Error("Database client is not configured.")
+  let rpc = supabase.rpc("patient_palette_search", { p_query: query || null })
+  if (signal) rpc = rpc.abortSignal(signal)
+  const { data, error } = await rpc
+  if (error) throw error
+  return (data ?? []) as unknown as PaletteServerRow[]
+}
+
 /**
  * Minimal patient dataset for the in-memory palette index, plus latest
  * visit per patient and today's scheduled-appointment patient ids.
  * Bounded at 5,000 patients (single-clinic scale); beyond that the
  * palette index covers the most recently updated slice.
+ * @deprecated Palette UI now uses loadPalettePatientSearch; kept for
+ * the recents/today warm path tests only.
  */
 export async function loadPalettePatientIndex(signal?: AbortSignal): Promise<PaletteIndexData> {
   if (!supabase) throw new Error("Database client is not configured.")

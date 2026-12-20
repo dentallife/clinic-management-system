@@ -15,7 +15,6 @@ export {
 } from "./model/preview"
 export {
   useStagedPatientFiles,
-  type StagedFilesController,
 } from "./hooks/useStagedPatientFiles"
 export { MAX_BATCH_COUNT, MAX_FILE_BYTES } from "./model/patient-file"
 export type { PatientFileCategory, SavedPatientFile } from "./model/patient-file"

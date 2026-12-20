@@ -10,8 +10,6 @@ export {
   initTelemetry,
   resetTelemetryIdentity,
   sanitizeTelemetryError,
-  type TelemetryErrorExtra,
-  type TelemetryLogExtra,
   type TelemetryLogLevel,
   type TelemetryErrorSource,
 } from "./client.ts"

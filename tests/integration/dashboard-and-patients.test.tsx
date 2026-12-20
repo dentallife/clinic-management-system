@@ -109,12 +109,18 @@ describe("DashboardPage & PatientsPage integration (MSW)", () => {
     let failures = 0
 
     server.use(
-      http.get(`${TEST_SUPABASE_URL}/rest/v1/patients`, () => {
+      http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/patient_directory`, async ({ request }) => {
         if (failures < 1) {
           failures++
           return HttpResponse.json({ message: "Network error" }, { status: 500 })
         }
-        return HttpResponse.json([SYNTHETIC_PATIENT])
+        const body = (await request.json()) as { p_limit?: number }
+        return HttpResponse.json([
+          {
+            ...SYNTHETIC_PATIENT,
+            total_count: 1,
+          },
+        ].slice(0, body.p_limit ?? 25))
       }),
     )
 

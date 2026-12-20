@@ -17,7 +17,6 @@ export {
 } from "@/shared/ui/composites/menu"
 export {
   FormSection,
-  type FormSectionProps,
 } from "@/shared/ui/composites/page-layout"
 export {
   Popover,

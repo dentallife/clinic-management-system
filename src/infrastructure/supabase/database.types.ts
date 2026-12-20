@@ -985,6 +985,64 @@ export type Database = {
           active_treatment_patients: number
         }[]
       }
+      patient_directory: {
+        Args: {
+          p_query?: string | null
+          p_quick_filter?: string | null
+          p_sex?: string | null
+          p_created_after?: string | null
+          p_created_before?: string | null
+          p_age_min?: number | null
+          p_age_max?: number | null
+          p_last_visit_from?: string | null
+          p_last_visit_to?: string | null
+          p_past_due_only?: boolean | null
+          p_no_visits_only?: boolean | null
+          p_sort?: string | null
+          p_sort_dir?: string | null
+          p_limit?: number | null
+          p_offset?: number | null
+        }
+        Returns: {
+          id: string
+          op_number: string
+          full_name: string
+          date_of_birth: string | null
+          legacy_age_years: number | null
+          legacy_age_recorded_at: string | null
+          sex: string | null
+          phone: string | null
+          phone_secondary: string | null
+          created_at: string
+          updated_at: string
+          last_visit_at: string | null
+          next_start_at: string | null
+          next_reason: string | null
+          past_due_start_at: string | null
+          past_due_count: number
+          has_active_treatment: boolean
+          active_treatment_type: string | null
+          total_count: number
+        }[]
+      }
+      patient_palette_search: {
+        Args: { p_query?: string | null }
+        Returns: {
+          id: string
+          op_number: string
+          full_name: string
+          phone: string | null
+          phone_secondary: string | null
+          sex: string | null
+          date_of_birth: string | null
+          legacy_age_years: number | null
+          legacy_age_recorded_at: string | null
+          archived_at: string | null
+          updated_at: string
+          last_visit_at: string | null
+          has_appointment_today: boolean
+        }[]
+      }
       regenerate_clinic_invitation: {
         Args: { p_invitation_id: string }
         Returns: Json

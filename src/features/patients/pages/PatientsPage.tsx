@@ -74,61 +74,30 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/primitives/table"
-import { formatDateIN, formatKolkataDateTime, getTodayInKolkata, isoToKolkataParts } from "@/shared/lib/date"
+import { formatDateIN, formatKolkataDateTime, isoToKolkataParts } from "@/shared/lib/date"
 import { cn } from "@/shared/lib/utils"
 import { DicebearAvatar } from "@/shared/ui/primitives/dicebear-avatar"
 import { notifySuccess } from "@/shared/lib/toast"
 import { ageInYears, patientAgeLabel, SEX_OPTIONS } from "../model/demographics"
-import {
-  loadActiveTreatmentPatientIds,
-  loadPastDuePatientIds,
-  loadPatientDirectoryExtras,
-  loadPatientDirectoryStats,
-  loadPatientIdsWithVisitBetween,
-  loadPatientIdsWithoutVisits,
-  loadUpcomingPatientIds,
-  rankPatientSearchResults,
-  searchPatients,
-} from "@/features/patients/api/patient-search"
 import { loadPatient } from "../api/patients"
 import { DateInputWithPicker } from "../components/DateInputWithPicker"
 import { AppointmentDialog, type AppointmentPatientOption } from "@/features/appointments"
-import { patientsKeys, patientsListPolicy, patientRecordPolicy } from "@/features/patients/api/query-keys"
+import { patientsKeys, patientRecordPolicy } from "@/features/patients/api/query-keys"
 import { useAuth } from "@/features/auth"
 import { loadPatientVisitRecords, visitsKeys, visitsPolicy } from "@/features/clinical-records"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ANONYMOUS_IDENTITY } from "@/shared/lib/query-identity"
 import { patientSearchContext, type PatientDirectoryState } from "../model/search-context"
+import { usePatientDirectory, type PatientListRow } from "../hooks/usePatientDirectory"
+export type { PatientListRow } from "../hooks/usePatientDirectory"
 import {
   PATIENT_DIRECTORY_COLUMNS,
-  getWorkspacePreferences,
   setWorkspacePreference,
   setWorkspacePreferences,
   useWorkspacePreferences,
 } from "@/shared/lib/preferences"
-import { isSupabaseConfigured } from "@/shared/config/env"
 import { reportTelemetryEvent } from "@/shared/lib/telemetry-emit"
 
-export interface PatientListRow {
-  id: string
-  op_number: string
-  full_name: string
-  date_of_birth: string | null
-  legacy_age_years: number | null
-  legacy_age_recorded_at: string | null
-  sex: string | null
-  phone: string | null
-  phone_secondary: string | null
-  created_at: string
-  updated_at: string
-  last_visit_at?: string | null
-  next_start_at?: string | null
-  next_reason?: string | null
-  past_due_start_at?: string | null
-  past_due_count?: number
-  has_active_treatment?: boolean
-  active_treatment_type?: string | null
-}
 
 type QuickFilter = PatientDirectoryState["quickFilter"]
 type SortColumn =
@@ -316,28 +285,8 @@ export function PatientsPage() {
   )
   const searchRef = React.useRef<HTMLInputElement>(null)
   const previewReturnRef = React.useRef<HTMLButtonElement | null>(null)
+  const { dir, updateDir, today, statsQuery, patientsQuery } = usePatientDirectory()
   const initial = React.useMemo(() => patientSearchContext.getState(), [])
-  const [dir, setDirState] = React.useState<DirectoryQueryState>(() => ({
-    query: initial.query,
-    debouncedQuery: initial.query,
-    quickFilter: initial.quickFilter,
-    sex: initial.sex,
-    regFrom: initial.regFrom,
-    regTo: initial.regTo,
-    ageMin: initial.ageMin,
-    ageMax: initial.ageMax,
-    lastVisitFrom: initial.lastVisitFrom,
-    lastVisitTo: initial.lastVisitTo,
-    pastDueOnly: initial.pastDueOnly,
-    noVisitsOnly: initial.noVisitsOnly,
-    sortColumn: (getWorkspacePreferences().patientSortColumn as SortColumn) || "updated_at",
-    sortDir: getWorkspacePreferences().patientSortDir,
-    page: initial.page,
-    pageSize: getWorkspacePreferences().patientPageSize || 25,
-  }))
-  const updateDir = React.useCallback((patch: Partial<DirectoryQueryState>, resetPage = false) => {
-    setDirState((prev) => ({ ...prev, ...patch, ...(resetPage ? { page: 0 } : {}) }))
-  }, [])
 
   const workspace = useWorkspacePreferences()
   const hiddenCols = workspace.patientHiddenCols
@@ -350,50 +299,6 @@ export function PatientsPage() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false)
   const [mobileSortOpen, setMobileSortOpen] = React.useState(false)
   const [draftFilters, setDraftFilters] = React.useState<AdvancedFilters>(EMPTY_ADVANCED)
-
-  const today = getTodayInKolkata()
-  const monthStartIso = `${today.slice(0, 8)}01T00:00:00+05:30`
-
-  // Persist directory defaults (sort/page size) through the shared workspace
-  // store so Profile defaults and this table never diverge.
-  React.useEffect(() => {
-    setWorkspacePreferences({ patientSortColumn: dir.sortColumn, patientSortDir: dir.sortDir })
-  }, [dir.sortColumn, dir.sortDir])
-  React.useEffect(() => {
-    setWorkspacePreferences({ patientPageSize: dir.pageSize })
-  }, [dir.pageSize])
-
-  // Session context (never URL/storage): restore list state on back-nav.
-  React.useEffect(() => {
-    patientSearchContext.setState({
-      query: dir.query,
-      quickFilter: dir.quickFilter,
-      sex: dir.sex,
-      regFrom: dir.regFrom,
-      regTo: dir.regTo,
-      ageMin: dir.ageMin,
-      ageMax: dir.ageMax,
-      lastVisitFrom: dir.lastVisitFrom,
-      lastVisitTo: dir.lastVisitTo,
-      pastDueOnly: dir.pastDueOnly,
-      noVisitsOnly: dir.noVisitsOnly,
-      sortColumn: dir.sortColumn,
-      sortDir: dir.sortDir,
-      page: dir.page,
-      pageSize: dir.pageSize,
-    })
-  }, [dir])
-
-  // Debounced search: 250ms, pagination reset, stale keys never render
-  // (React Query keyed by debouncedQuery + placeholderData).
-  React.useEffect(() => {
-    const q = dir.query.trim()
-    if (q === dir.debouncedQuery) return
-    const timer = window.setTimeout(() => {
-      setDirState((prev) => ({ ...prev, debouncedQuery: q, page: 0 }))
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [dir.query, dir.debouncedQuery])
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -413,15 +318,6 @@ export function PatientsPage() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [])
 
-  const statsQuery = useQuery({
-    queryKey: ["patients-directory-stats", identity, monthStartIso] as const,
-    queryFn: () => {
-      if (!isSupabaseConfigured) throw new Error("Database client is not configured.")
-      return loadPatientDirectoryStats(monthStartIso)
-    },
-    enabled: authState.status === "ready",
-    ...patientsListPolicy,
-  })
 
   const advanced: AdvancedFilters = {
     sex: dir.sex,
@@ -436,120 +332,6 @@ export function PatientsPage() {
   }
   const advancedCount = countAdvanced(advanced)
   const ageFilterActive = dir.ageMin.trim() !== "" || dir.ageMax.trim() !== ""
-  const extrasSortActive = dir.sortColumn === "last_visit_at" || dir.sortColumn === "next_start_at"
-  const searchActive = dir.debouncedQuery !== ""
-  // Bounded client-window modes: age filtering, extras sorting and ranked
-  // search operate over a fetched candidate window (200) instead of the
-  // whole dataset; everything else paginates server-side.
-  const clientWindow = extrasSortActive || ageFilterActive || searchActive
-  const fetchLimit = clientWindow ? 200 : dir.pageSize
-  const fetchOffset = clientWindow ? 0 : dir.page * dir.pageSize
-
-  const patientsQuery = useQuery({
-    queryKey: [
-      ...patientsKeys.list(identity, dir.debouncedQuery, fetchLimit),
-      dir.quickFilter,
-      dir.sex,
-      dir.regFrom,
-      dir.regTo,
-      dir.sortColumn,
-      dir.sortDir,
-      fetchOffset,
-      dir.ageMin,
-      dir.ageMax,
-      dir.lastVisitFrom,
-      dir.lastVisitTo,
-      dir.pastDueOnly,
-      dir.noVisitsOnly,
-    ] as const,
-    queryFn: async () => {
-      if (!isSupabaseConfigured) throw new Error("Database client is not configured.")
-      // Membership lists compose with AND semantics across categories.
-      const listRequests: Promise<string[]>[] = []
-      if (dir.quickFilter === "upcoming") listRequests.push(loadUpcomingPatientIds())
-      if (dir.quickFilter === "active") listRequests.push(loadActiveTreatmentPatientIds())
-      if (dir.pastDueOnly) listRequests.push(loadPastDuePatientIds())
-      if (dir.lastVisitFrom || dir.lastVisitTo) {
-        listRequests.push(
-          loadPatientIdsWithVisitBetween(
-            dir.lastVisitFrom ? `${dir.lastVisitFrom}T00:00:00+05:30` : new Date(0).toISOString(),
-            dir.lastVisitTo ? `${dir.lastVisitTo}T23:59:59.999+05:30` : new Date().toISOString(),
-          ),
-        )
-      }
-      if (dir.noVisitsOnly) listRequests.push(loadPatientIdsWithoutVisits())
-      let idIn: string[] | undefined
-      if (listRequests.length > 0) {
-        const lists = await Promise.all(listRequests)
-        idIn = lists.reduce<string[]>((acc, list) => acc.filter((id) => list.includes(id)), lists[0])
-      }
-      const createdAfterRaw = dir.regFrom ? `${dir.regFrom}T00:00:00+05:30` : undefined
-      const recentAfter = `${today.slice(0, 8)}01T00:00:00+05:30`
-      const createdAfter =
-        dir.quickFilter === "recent"
-          ? [createdAfterRaw, recentAfter].filter(Boolean).sort().at(-1)
-          : createdAfterRaw
-      const serverSort = ["full_name", "op_number", "created_at", "updated_at"].includes(dir.sortColumn)
-        ? { column: dir.sortColumn, ascending: dir.sortDir === "asc" }
-        : undefined
-      const result = await searchPatients<PatientListRow>({
-        query: dir.debouncedQuery,
-        limit: fetchLimit,
-        offset: fetchOffset,
-        sort: serverSort,
-        createdAfter,
-        createdBefore: dir.regTo ? `${dir.regTo}T23:59:59.999+05:30` : undefined,
-        sex: dir.sex !== "any" ? dir.sex : undefined,
-        idIn,
-      })
-      if (result.rows.length === 0) return { ...result, rows: [] as PatientListRow[] }
-      const extras = await loadPatientDirectoryExtras(result.rows.map((r) => r.id))
-      const merged = result.rows.map((row) => ({
-        ...row,
-        ...(extras.get(row.id) ?? {
-          last_visit_at: null,
-          next_start_at: null,
-          next_reason: null,
-          past_due_start_at: null,
-          past_due_count: 0,
-          has_active_treatment: false,
-          active_treatment_type: null,
-        }),
-      }))
-      if (!clientWindow) return { ...result, rows: merged }
-      let processed = merged
-      if (ageFilterActive) {
-        const min = dir.ageMin.trim() === "" ? null : Number(dir.ageMin)
-        const max = dir.ageMax.trim() === "" ? null : Number(dir.ageMax)
-        processed = processed.filter((row) => {
-          const age = ageYearsOf(row, today)
-          if (age === null) return false
-          if (min !== null && age < min) return false
-          if (max !== null && age > max) return false
-          return true
-        })
-      }
-      if (extrasSortActive) {
-        const key = dir.sortColumn as "last_visit_at" | "next_start_at"
-        processed = [...processed].sort((a, b) => {
-          const av = a[key] ?? (dir.sortDir === "asc" ? "9999" : "")
-          const bv = b[key] ?? (dir.sortDir === "asc" ? "9999" : "")
-          return dir.sortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av)
-        })
-      } else if (searchActive) {
-        processed = rankPatientSearchResults(processed, dir.debouncedQuery)
-      }
-      const totalCount = processed.length
-      return {
-        rows: processed.slice(dir.page * dir.pageSize, dir.page * dir.pageSize + dir.pageSize),
-        hasMore: dir.page * dir.pageSize + dir.pageSize < totalCount,
-        totalCount,
-      }
-    },
-    enabled: authState.status === "ready",
-    placeholderData: (previous) => previous,
-    ...patientsListPolicy,
-  })
 
   const patients = patientsQuery.data?.rows ?? []
 
@@ -749,7 +531,8 @@ export function PatientsPage() {
     void navigator.clipboard?.writeText(phone).then(() => notifySuccess("Phone number copied."))
   }
 
-  const hasActiveContext = searchActive || dir.quickFilter !== "all" || advancedCount > 0
+  const searchActiveNow = dir.debouncedQuery !== ""
+  const hasActiveContext = searchActiveNow || dir.quickFilter !== "all" || advancedCount > 0
   const statusText =
     error && patients.length === 0
       ? "Could not load patients."
@@ -1396,7 +1179,7 @@ export function PatientsPage() {
                   </EmptyTitle>
                   <EmptyDescription>
                     {hasActiveContext
-                      ? searchActive
+                      ? searchActiveNow
                         ? `No patients match “${dir.debouncedQuery}”. Try a different search or clear your filters.`
                         : "No patients match your search and filters. Try clearing them."
                       : "Add your first patient to start keeping their care organised in one place."}

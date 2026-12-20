@@ -149,6 +149,86 @@ function formatLastVisit(epochMs: number): string | null {
   return new Date(epochMs).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
 }
 
+/** Server palette row (patient_palette_search RPC) → render doc. */
+export interface PaletteServerDocRow {
+  id: string
+  op_number: string
+  full_name: string
+  phone: string | null
+  phone_secondary: string | null
+  sex: string | null
+  date_of_birth: string | null
+  legacy_age_years: number | null
+  legacy_age_recorded_at: string | null
+  archived_at: string | null
+  updated_at: string
+  last_visit_at: string | null
+  has_appointment_today: boolean
+}
+
+export function paletteRowToDoc(row: PaletteServerDocRow, now = new Date()): PatientSearchDoc {
+  const phone10 = nationalPhoneDigits(row.phone) || nationalPhoneDigits(row.phone_secondary)
+  const lastVisit = row.last_visit_at ? Date.parse(row.last_visit_at) : 0
+  const secondaryParts = [
+    `OP ${row.op_number}`,
+    [ageLabel(row, now), sexLabel(row.sex)].filter(Boolean).join(" "),
+    phone10 ? `••••${phone10.slice(-4)}` : null,
+    lastVisit ? `Last visit ${formatLastVisit(lastVisit)}` : "No visits yet",
+  ].filter(Boolean)
+  return {
+    id: row.id,
+    name: row.full_name,
+    op: row.op_number,
+    opDigits: row.op_number.replace(/\D/g, ""),
+    phone10,
+    phoneTail: phone10.slice(-4),
+    nameTokens: normalizeSearchBase(row.full_name)
+      .split(/[\s-]+/)
+      .filter((token) => token.length > 0 && !SEARCH_HONORIFICS.has(token)),
+    archived: Boolean(row.archived_at),
+    lastVisit,
+    secondaryLine: secondaryParts.join(" · "),
+  }
+}
+
+/**
+ * Score server palette rows with the same tiers/recency rules the
+ * client index used. Server order is updated_at desc; tiers reorder
+ * exact identifiers first, recency breaks ties within a tier.
+ */
+export function scorePaletteServerHits(
+  rows: readonly PaletteServerDocRow[],
+  rawQuery: string,
+  opts: { todayIds?: ReadonlySet<string>; now?: number; limit?: number } = {},
+): ScoredPatientHit[] {
+  const now = opts.now ?? Date.now()
+  const todayIds = opts.todayIds ?? new Set(rows.filter((r) => r.has_appointment_today).map((r) => r.id))
+  const limit = opts.limit ?? 8
+  const q = rawQuery.trim()
+  if (!q) return []
+  const digits = q.replace(/\D/g, "")
+  const identifier = classifyPatientQuery(q) === "identifier"
+  return rows
+    .map((row, index) => {
+      const doc = paletteRowToDoc(row, new Date(now))
+      let tier: number
+      if (identifier) {
+        if (doc.opDigits === digits) tier = 0
+        else if (doc.opDigits.startsWith(digits) || doc.opDigits.endsWith(digits) || doc.phone10.endsWith(digits)) tier = 1
+        else if (doc.phone10.startsWith(digits)) tier = 2
+        else tier = 3
+      } else {
+        const qTokens = patientQueryTokens(q)
+        tier = qTokens.length > 0 && qTokens.every((t) => tokenCovered(t, doc)) ? 2 : 3
+      }
+      const archivedPenalty = doc.archived ? 0.5 : 1
+      return { doc, tier, score: recencyBoost(doc, todayIds, now) * archivedPenalty, index }
+    })
+    .sort((a, b) => a.tier - b.tier || b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map(({ doc, tier, score }) => ({ doc, tier, score }))
+}
+
 export function buildPatientIndex(
   rows: PalettePatientRow[],
   lastVisitById: Map<string, number>,

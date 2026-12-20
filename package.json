@@ -22,6 +22,8 @@
     "db:types:check": "tmp=$(mktemp); npx --yes \"supabase@${SUPABASE_CLI_VERSION:-3.6.0}\" gen types --lang=typescript --remote=\"${SUPABASE_PROJECT_REF:-ivuxbezewdyteqzeizvx}\" > \"$tmp\" && test -s \"$tmp\" && grep -q \"export type Json\" \"$tmp\" && diff -u src/infrastructure/supabase/database.types.ts \"$tmp\"; rc=$?; rm -f \"$tmp\"; exit $rc",
     "preview": "vite preview",
     "preview:test": "vite preview --config vite.test.config.ts",
+    "seed:stress": "python3 scripts/stress-seed.py",
+    "benchmark:database": "python3 scripts/stress-benchmark.py",
     "arch:check": "node scripts/check-arch-boundaries.mjs",
     "verify": "npm run lint && npm run arch:check && npm run typecheck && npm test && npm run build && npm audit --omit=dev"
   },

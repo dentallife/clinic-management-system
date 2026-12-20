@@ -85,6 +85,46 @@ export const defaultHandlers = [
   http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/list_admin_activity`, () =>
     HttpResponse.json([]),
   ),
+  // Directory RPC (Breakpoint II): honour p_query minimally so
+  // component tests exercise real filtering shape.
+  http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/patient_directory`, async ({ request }) => {
+    const body = (await request.json()) as { p_query?: string | null }
+    const q = (body.p_query ?? "").toLowerCase()
+    const all = [
+      {
+        id: "p-1", op_number: "OP-1", full_name: "Lakshmi Srinivasan",
+        date_of_birth: null, legacy_age_years: 58, legacy_age_recorded_at: null,
+        sex: "Female", phone: "+919840012345", phone_secondary: null,
+        created_at: "2026-12-01T00:00:00.000Z", updated_at: "2026-12-10T00:00:00.000Z",
+        last_visit_at: null, next_start_at: null, next_reason: null,
+        past_due_start_at: null, past_due_count: 0,
+        has_active_treatment: false, active_treatment_type: null,
+      },
+    ]
+    const rows = q ? all.filter((r) => r.full_name.toLowerCase().includes(q)) : all
+    return HttpResponse.json(rows.map((r) => ({ ...r, total_count: rows.length })))
+  }),
+  http.post(`${TEST_SUPABASE_URL}/rest/v1/rpc/patient_palette_search`, async ({ request }) => {
+    const body = (await request.json()) as { p_query?: string | null }
+    const q = (body.p_query ?? "").toLowerCase()
+    const all = [
+      {
+        id: "p-1", op_number: "OP-1", full_name: "Aarav Sharma",
+        phone: "+919800000001", phone_secondary: null, sex: "Male",
+        date_of_birth: null, legacy_age_years: null, legacy_age_recorded_at: null,
+        archived_at: null, updated_at: "2026-12-10T00:00:00.000Z",
+        last_visit_at: null, has_appointment_today: false,
+      },
+      {
+        id: "p-2", op_number: "OP-2", full_name: "Zoya Rao",
+        phone: "+919800000002", phone_secondary: null, sex: "Female",
+        date_of_birth: null, legacy_age_years: null, legacy_age_recorded_at: null,
+        archived_at: null, updated_at: "2026-12-09T00:00:00.000Z",
+        last_visit_at: null, has_appointment_today: false,
+      },
+    ]
+    return HttpResponse.json(q ? all.filter((r) => r.full_name.toLowerCase().includes(q)) : all)
+  }),
   http.head(`${TEST_SUPABASE_URL}/rest/v1/clinic_settings`, () =>
     new HttpResponse(null, { status: 200, headers: { "content-range": "0-0/0" } }),
   ),

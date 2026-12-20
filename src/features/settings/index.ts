@@ -9,7 +9,6 @@ export {
   loadClinicSettings,
   updateClinicSettings,
   type ClinicSettings,
-  type ClinicSettingsInput,
 } from "./api/clinic-settings.ts"
 export { useClinicSettings } from "./hooks/useClinicSettings.ts"
 export { settingsKeys, settingsPolicy } from "./api/query-keys.ts"
