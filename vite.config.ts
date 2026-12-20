@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig, type Plugin, type UserConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -23,24 +24,32 @@ function resolveBuildId(): string {
  * Dev builds skip this (CSS @imports resolve fonts directly).
  */
 function fontPreloadPlugin(): Plugin {
+  let coreNames: string[] = []
   return {
     name: 'hms:font-preload',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const core = Object.keys(bundle)
-        .filter((name) => /assets\/(manrope|outfit)-core-\d+\.woff2$/.test(name))
-        .sort()
-      if (core.length === 0) return
-      for (const [name, asset] of Object.entries(bundle)) {
-        if (name !== 'index.html' || asset.type !== 'asset') continue
-        let html = String(asset.source)
-        const links = core
-          .map((n) => `    <link rel="preload" href="/${n}" as="font" type="font/woff2" crossorigin>`)
-          .join('\n')
-        html = html.replace('<!-- Fonts are self-hosted via @fontsource-variable. -->',
-          `<!-- Subset core fonts (scripts/subset-fonts.py), preloaded. -->\n${links}`)
-        asset.source = html
-      }
+      // Accumulate across invocations (multiple output targets run
+      // this hook; later ones may carry subsets of the bundle).
+      const found = Object.keys(bundle)
+        .filter((name) => /(^|\/)(manrope|outfit)-core-\d+-[A-Za-z0-9_-]+\.woff2$/.test(name))
+        .map((name) => name.replace(/^.*assets\//, 'assets/'))
+      coreNames = [...new Set([...coreNames, ...found])].sort()
+    },
+    closeBundle() {
+      // index.html has just been written by Vite; rewrite it in
+      // place with the hashed core-font preloads. Deterministic
+      // regardless of hook ordering in this Vite version.
+      const htmlPath = path.join(process.cwd(), 'dist', 'index.html')
+      let html = readFileSync(htmlPath, 'utf8')
+      const links = coreNames
+        .map((n) => `    <link rel="preload" href="/${n}" as="font" type="font/woff2" crossorigin>`)
+        .join('\n')
+      html = html.replace(
+        '<!-- Fonts are self-hosted subset files (scripts/subset-fonts.py); core preloads are injected at build time. -->',
+        `<!-- Subset core fonts (scripts/subset-fonts.py), preloaded. -->\n${links}`,
+      )
+      writeFileSync(htmlPath, html)
     },
   }
 }
