@@ -1,10 +1,21 @@
-# Hardening review — items for owner decision (2026-12-21)
+# Hardening review — items for owner decision (2026-12-21, updated by Breakpoint II)
 
-Fixed in this pass: property-test suite (`tests/invariants.property.test.ts`,
-16 invariants over date math, error classification, telemetry
-sanitization, tour persistence, search patterns, drag math — all
-green; two counterexamples found were bugs in my first property
-formulations, corrected to the real contracts).
+**Resolved in Breakpoint II:** directory quick-filters now run
+server-side (`patient_directory` RPC; boundary-verified exact vs
+reference queries, pagination walked 3,647/3,647; default page
+1,100→68 ms REST at 10k patients). Command palette searches
+server-side (`patient_palette_search`, no 5,000 cap). 10 dead
+barrel type re-exports removed after consumer verification
+(`UseAuthResult` kept — real cross-feature consumer).
+PatientsPage query orchestration extracted to
+`hooks/usePatientDirectory.ts` (2,033 → 1,815 lines). Reusable
+stress tooling: `scripts/stress-seed.py` +
+`scripts/stress-benchmark.py` (loopback-guarded).
+Interaction storm (local 10k dataset): 200 route clicks, 100
+calendar view switches, 200 date navigations, 60 palette cycles,
+50 feedback cycles, 200 directory filter changes — all completed,
+0 uncaught errors. Concurrency smoke: 40 parallel directory
+calls, 0 errors.
 
 Everything below was **audited and deliberately not changed** —
 each needs your call, not mine.
