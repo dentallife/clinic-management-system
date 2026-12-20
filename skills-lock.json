@@ -7,6 +7,13 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "animation-performance": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "c22e5445bae87fb9ff6d22541552dcb40b4e36bc819689da7c1af9adfbc36a7a",
+      "skillPath": "skills/animation-performance/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
     "animation-vocabulary": {
       "commit": "ea0f5d899893ac08b4ca2e6d7742366844f86882",
       "computedHash": "739710f32d704ecacd7fa639ded7cdc725db290c4e9fcca60b7fc9d6e6cfdc5a",
@@ -35,10 +42,24 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "gestures": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "f0303491e662d2a3795a8115e986f876ce84c6c324feba20937c5008579730b9",
+      "skillPath": "skills/gestures/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
     "improve-animations": {
       "commit": "ea0f5d899893ac08b4ca2e6d7742366844f86882",
       "computedHash": "3a6263db7692f53f1718bc95e68cedbcd11dabf0f74aca07da1031d5ea204a93",
       "skillPath": "skills/improve-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "interrupt-ui": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "8a61bd5d47d4270cd559a3d9d5aa2316300a300bca9c71adb36ebd111305b702",
+      "skillPath": "skills/interrupt-ui/SKILL.md",
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
@@ -57,7 +78,7 @@
       "sourceType": "github"
     },
     "review-animations": {
-      "commit": "ea0f5d899893ac08b4ca2e6d7742366844f86882",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
       "computedHash": "8215466a2b0eda64c03974209488d6e084623e7e867d59180f63cc4f0f794338",
       "skillPath": "skills/review-animations/SKILL.md",
       "source": "emilkowalski/skills",

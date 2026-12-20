@@ -2,14 +2,12 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { Link, Outlet, useLocation, useNavigate } from "react-router"
 import { ErrorBoundary as ReactErrorBoundary } from "react-error-boundary"
 import {
-  AccessStatusScreen,
   authCallbackError,
   captureReturnTo,
   consumeReturnTo,
-  LoginCard,
   useAuth,
   type Capability,
-} from "@/features/auth"
+} from "@/features/auth/auth-core"
 import { notifyError } from "@/shared/lib/toast"
 import { getCriticalOperationState } from "@/shared/lib/critical-operations"
 import { Button } from "@/shared/ui/primitives/button"
@@ -33,13 +31,36 @@ const OnboardingGate = lazy(() =>
 
 // Post-Google passkey adoption gate: same containment pattern —
 // boundary-wrapped, optional, and suppressed whenever a return-to
-// owns this sign-in episode (skipThisMount). (Shares the eager
-// auth barrel chunk; see Phase 9 perf note — accepted debt.)
+// owns this sign-in episode (skipThisMount). The hover prefetch
+// helper below warms the lazy chunk on first intent.
 const PasskeyAdoptionGate = lazy(() =>
   import("@/features/auth").then(({ PasskeyAdoptionGate }) => ({
     default: PasskeyAdoptionGate,
   }))
 )
+
+// Signed-out subtree (login card, access status, reauth panel):
+// only reachable when there is no usable session, so it loads on
+// demand instead of taxing every signed-in first paint. Fallback
+// is the page loading state — auth resolution is already async.
+const LazyLoginCard = lazy(() =>
+  import("@/features/auth").then(({ LoginCard }) => ({ default: LoginCard })),
+)
+const LazyAccessStatusScreen = lazy(() =>
+  import("@/features/auth").then(({ AccessStatusScreen }) => ({
+    default: AccessStatusScreen,
+  })),
+)
+
+let passkeyGatePrefetched = false
+/** Warm the passkey-gate chunk on first intent (hover/move/key). */
+export function prefetchPasskeyGate(): void {
+  if (passkeyGatePrefetched) return
+  passkeyGatePrefetched = true
+  // One barrel import warms both lazy subtrees (gate + login):
+  // whichever renders first, its chunk is already here.
+  void import("@/features/auth").catch(() => undefined)
+}
 
 export function FullPageLoading({ label = "Loading DentalLife…" }: { label?: string }) {
   return <LoadingState variant="page" label={label} />
@@ -108,7 +129,9 @@ function ReauthenticationOverlay({
             this screen.
           </DialogDescription>
         </DialogHeader>
-        <LoginCard presentation="panel" initialEmail={initialEmail} />
+        <Suspense fallback={<LoadingState variant="section" label="Loading sign-in…" />}>
+          <LazyLoginCard presentation="panel" initialEmail={initialEmail} />
+        </Suspense>
         <div className="border-t border-border pt-4">
           <p className="text-sm leading-relaxed text-text-muted">
             Signing in with a different account discards the work on this
@@ -309,11 +332,13 @@ export function RequireAuthentication() {
       return <ShellSkeleton />
     case "recovery":
       return (
-        <LoginCard
-          key="recovery"
-          initialMode="update_password"
-          onPasswordUpdated={() => void completeRecovery()}
-        />
+        <Suspense fallback={<FullPageLoading label="Getting your workspace ready…" />}>
+          <LazyLoginCard
+            key="recovery"
+            initialMode="update_password"
+            onPasswordUpdated={() => void completeRecovery()}
+          />
+        </Suspense>
       )
     case "signed_out": {
       if (suspendedUserId) {
@@ -342,20 +367,26 @@ export function RequireAuthentication() {
               ? "That link has expired or is invalid. Request a new link below, or sign in if you already have an account."
               : null
       return pathname === "/request-access" ? (
-        <LoginCard key="request-access" initialMode="request_access" />
+        <Suspense fallback={<FullPageLoading label="Getting your workspace ready…" />}>
+          <LazyLoginCard key="request-access" initialMode="request_access" />
+        </Suspense>
       ) : (
-        <LoginCard key="sign-in" notice={notice} />
+        <Suspense fallback={<FullPageLoading label="Getting your workspace ready…" />}>
+          <LazyLoginCard key="sign-in" notice={notice} />
+        </Suspense>
       )
     }
     case "blocked":
       return (
-        <AccessStatusScreen
-          reason={state.reason}
-          userEmail={state.email ?? undefined}
-          refreshing={state.refreshing}
-          onRefreshStatus={() => void refreshAccess()}
-          onSignOut={() => void signOut().catch(() => notifyError("Could not sign out. Please try again."))}
-        />
+        <Suspense fallback={<FullPageLoading label="Getting your workspace ready…" />}>
+          <LazyAccessStatusScreen
+            reason={state.reason}
+            userEmail={state.email ?? undefined}
+            refreshing={state.refreshing}
+            onRefreshStatus={() => void refreshAccess()}
+            onSignOut={() => void signOut().catch(() => notifyError("Could not sign out. Please try again."))}
+          />
+        </Suspense>
       )
     case "ready":
       return (

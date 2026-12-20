@@ -1,6 +1,6 @@
 import * as React from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { useAuth } from "@/features/auth"
+import { useAuth } from "@/features/auth/auth-core"
 import { getAppQueryClient } from "@/shared/lib/query-client"
 import { resetConnectivity } from "@/shared/lib/connectivity"
 import { getCriticalOperationState } from "@/shared/lib/critical-operations"

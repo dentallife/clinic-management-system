@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from "react"
 import { MotionConfig } from "motion/react"
 import { RouterProvider } from "react-router/dom"
-import { AuthProvider, AuthTelemetryBridge } from "@/features/auth"
+import { AuthProvider, AuthTelemetryBridge } from "@/features/auth/auth-core"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { router } from "./router"
 import { initPwa } from "@/shared/pwa/register"

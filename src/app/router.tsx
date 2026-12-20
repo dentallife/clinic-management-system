@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react"
 import { createBrowserRouter, Navigate, useNavigate, type RouteObject } from "react-router"
-import { useAuth, type Capability } from "@/features/auth"
+import { useAuth, type Capability } from "@/features/auth/auth-core"
 import { useWorkspacePreferences } from "@/shared/lib/preferences"
 import { ErrorBoundary, RouteErrorFallback } from "./ErrorBoundary"
 import { MaintenancePage } from "./MaintenancePage"

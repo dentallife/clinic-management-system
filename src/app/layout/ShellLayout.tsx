@@ -59,7 +59,7 @@ import {
 import { cn } from "@/shared/lib/utils"
 import { playSelectSound } from "@/shared/lib/ui-sounds"
 import { isSupabaseConfigured } from "@/shared/config/env"
-import { hasCapability } from "@/features/auth"
+import { hasCapability } from "@/features/auth/auth-core"
 import { fireFirstWorkspaceAction, requestTourReplay, TourHost } from "@/features/onboarding"
 import { PatientCommandPalette } from "@/features/patients"
 import { FeedbackDialog } from "@/features/profile"
@@ -69,6 +69,7 @@ import {
   reportTelemetryEvent,
 } from "@/shared/lib/telemetry-emit"
 import { prefetchRouteChunk } from "../RoutePages"
+import { prefetchPasskeyGate } from "../guards"
 import {
   canNativePrompt,
   dismissInstallPrompt,
@@ -770,6 +771,10 @@ export function ShellLayout({
 
   const prefetchedRef = React.useRef(new Set<string>())
   const handleNavIntent = (e: React.PointerEvent | React.FocusEvent) => {
+    // First intent anywhere in the shell also warms the passkey gate
+    // chunk (it renders on the ready branch; hover intent hides the
+    // fetch latency the same way route prefetch does for nav).
+    prefetchPasskeyGate()
     const navId = (e.target as HTMLElement).closest<HTMLElement>("[data-nav-id]")?.dataset.navId
     if (!navId || prefetchedRef.current.has(navId)) return
     prefetchedRef.current.add(navId)

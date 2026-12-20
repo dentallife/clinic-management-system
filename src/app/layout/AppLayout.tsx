@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useAuth } from "@/features/auth"
+import { useAuth } from "@/features/auth/auth-core"
 import { loadUserProfile, profileKeys, profilePolicy } from "@/features/profile"
 import { notifyError } from "@/shared/lib/toast"
 import { ANONYMOUS_IDENTITY } from "@/shared/lib/query-identity"

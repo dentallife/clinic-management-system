@@ -95,7 +95,8 @@ describe("RequireAuthentication suspended workspace (reauthentication)", () => {
         screen.getByText(/Unsaved work stays on this screen/),
       ).toBeInTheDocument()
       // Previous account's email is prefilled for same-user reauth.
-      expect(screen.getByLabelText(/^email$/i)).toHaveValue(
+      // (LoginCard is lazy now — await its chunk.)
+      expect(await screen.findByLabelText(/^email$/i)).toHaveValue(
         "staff@dentallife.test",
       )
       // The workspace neither unmounted nor lost its typed value.
@@ -189,7 +190,8 @@ describe("RequireAuthentication suspended workspace (reauthentication)", () => {
       })
       expect(screen.queryByLabelText("Draft note")).toBeNull()
       expect(screen.queryByRole("dialog")).toBeNull()
-      expect(screen.getByText("Account deactivated")).toBeInTheDocument()
+      // (AccessStatusScreen is lazy now — await its chunk.)
+      expect(await screen.findByText("Account deactivated")).toBeInTheDocument()
     } finally {
       endOperation()
     }

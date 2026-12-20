@@ -15,6 +15,36 @@ function resolveBuildId(): string {
   }
 }
 
+/**
+ * Preload the subset core fonts in index.html (hashed names are only
+ * known at generateBundle time). Core = the static instances the
+ * scripts/subset-fonts.py emits for rendered weights; the preload
+ * list is derived from the bundle itself so it can never drift.
+ * Dev builds skip this (CSS @imports resolve fonts directly).
+ */
+function fontPreloadPlugin(): Plugin {
+  return {
+    name: 'hms:font-preload',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const core = Object.keys(bundle)
+        .filter((name) => /assets\/(manrope|outfit)-core-\d+\.woff2$/.test(name))
+        .sort()
+      if (core.length === 0) return
+      for (const [name, asset] of Object.entries(bundle)) {
+        if (name !== 'index.html' || asset.type !== 'asset') continue
+        let html = String(asset.source)
+        const links = core
+          .map((n) => `    <link rel="preload" href="/${n}" as="font" type="font/woff2" crossorigin>`)
+          .join('\n')
+        html = html.replace('<!-- Fonts are self-hosted via @fontsource-variable. -->',
+          `<!-- Subset core fonts (scripts/subset-fonts.py), preloaded. -->\n${links}`)
+        asset.source = html
+      }
+    },
+  }
+}
+
 // Test artifacts belong to vite.test.config.ts; a regular build must never
 // write into that directory and must never be served to the browser suite.
 function regularBuildGuard(): Plugin {
@@ -54,11 +84,12 @@ function pwaPlugin(): Plugin[] {
         // precaching it would only tax every install (~94 KiB).
         'assets/*.js',
         'assets/*.css',
-        // Manrope subsets load on demand via unicode-range; only
-        // latin/latin-ext are precached (offline exotic glyphs fall back
-        // to system fonts). Outfit ships just these two subsets already.
-        'assets/manrope-latin*.woff2',
-        'assets/outfit-latin-wght-normal-*.woff2',
+        // Subset fonts (scripts/subset-fonts.py): core static files
+        // precached for offline first paint; extended variable subsets
+        // load on demand via unicode-range (offline exotic glyphs fall
+        // back to system fonts, exactly as before).
+        'assets/*-core-*.woff2',
+        'assets/*-ext-latin*.woff2',
         'index.html',
         'theme-init.js',
         'favicon.svg',
@@ -153,7 +184,7 @@ export function createConfig(extraPlugins: Plugin[] = []): UserConfig {
         },
       },
     },
-    plugins: [react(), tailwindcss(), ...pwaPlugin(), ...extraPlugins],
+    plugins: [react(), tailwindcss(), fontPreloadPlugin(), ...pwaPlugin(), ...extraPlugins],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, './src'),

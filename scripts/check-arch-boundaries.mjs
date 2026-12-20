@@ -66,6 +66,14 @@ function owner(file) {
 function isFeatureIndex(rel) {
   return /^features\/[^/]+\/index\.(ts|tsx)$/.test(rel)
 }
+
+// Sanctioned core entries: provider/context-only surfaces the app
+// shell imports eagerly without dragging component subtrees into
+// the entry chunk (perf pass 2026-12-20). Keep this list tiny.
+const APP_CORE_ENTRIES = new Set(["features/auth/auth-core.ts"])
+function isAppCoreEntry(rel) {
+  return APP_CORE_ENTRIES.has(rel)
+}
 function isFeaturePage(rel) {
   return /^features\/[^/]+\/pages\/[^/]+\.(ts|tsx)$/.test(rel)
 }
@@ -126,7 +134,7 @@ for (const file of files) {
         violations.push(`${where}: infrastructure must not import ${to.kind}`)
       }
     } else if (from.kind === "app") {
-      if (to.kind === "feature" && !isFeatureIndex(to.rel) && !isFeaturePage(to.rel)) {
+      if (to.kind === "feature" && !isFeatureIndex(to.rel) && !isFeaturePage(to.rel) && !isAppCoreEntry(to.rel)) {
         violations.push(`${where}: app may only import a feature's public index or page file`)
       }
     } else if (from.kind === "feature") {
