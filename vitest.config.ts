@@ -33,6 +33,9 @@ export default defineConfig({
       "src/infrastructure/**/*.test.ts",
       "tests/component/**/*.test.tsx",
       "tests/integration/**/*.test.{ts,tsx}",
+      // Property-based invariant suites (tests/ root: cross-layer
+      // imports by design, hence not under src/).
+      "tests/*.property.test.ts",
     ],
     coverage: {
       provider: "v8",
