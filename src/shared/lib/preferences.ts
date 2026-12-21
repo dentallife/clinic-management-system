@@ -1,5 +1,12 @@
 import * as React from "react"
 import { PREFERENCE_CHANGED_EVENT } from "./telemetry-emit.ts"
+import {
+  prefersReducedMotion,
+  runSplashTransition,
+  type SplashPoint,
+} from "./theme-splash.ts"
+
+export type { SplashPoint }
 
 /**
  * Unified personal workspace preferences (single source of truth).
@@ -281,31 +288,111 @@ function dispatchPreferenceChanged(
   }
 }
 
+/**
+ * Resolve splash colours by probing the incoming theme's tokens
+ * synchronously (toggle → read → restore in the same frame, so
+ * nothing paints in between). Returns the page background (theme
+ * flood) and the accent primary (ring colour).
+ */
+function probeSplashColors(next: WorkspacePreferences): { background: string; primary: string } {
+  const fallback = { background: "#f3f4f6", primary: "#2563eb" }
+  if (typeof document === "undefined") return fallback
+  const root = document.documentElement
+  const prevDark = root.classList.contains("dark")
+  const prevAccent = root.dataset.accent
+  const dark = isDarkTheme(next.theme)
+  root.classList.toggle("dark", dark)
+  if (next.accent === "blue") delete root.dataset.accent
+  else root.dataset.accent = next.accent
+  const cs = window.getComputedStyle(root)
+  const background = cs.getPropertyValue("--color-background").trim() || (dark ? "#101114" : "#f3f4f6")
+  const primary = cs.getPropertyValue("--color-primary").trim() || fallback.primary
+  root.classList.toggle("dark", prevDark)
+  if (prevAccent === undefined) delete root.dataset.accent
+  else root.dataset.accent = prevAccent
+  return { background, primary }
+}
+
+/**
+ * Splash gating: the app's explicit "Full" motion preference
+ * overrides the OS reduced-motion setting; "Reduced" always blocks.
+ */
+function splashMotionAllowed(next: WorkspacePreferences): boolean {
+  if (next.motion === "reduced") return false
+  if (next.motion === "full") return true
+  return !prefersReducedMotion()
+}
+
 export function setWorkspacePreference<K extends keyof WorkspacePreferences>(
   key: K,
   value: WorkspacePreferences[K],
+  origin?: SplashPoint,
 ): void {
   const previous = getWorkspacePreferences()
   if (Object.is(previous[key], value)) return
-  current = { ...previous, [key]: value }
+  const next = { ...previous, [key]: value }
+  current = next
   persist(current)
-  applyWorkspacePreferences(current)
-  notify()
-  dispatchPreferenceChanged(key, value)
+  const applyNow = () => {
+    if (!current) return
+    applyWorkspacePreferences(current)
+    notify()
+    dispatchPreferenceChanged(key, value)
+  }
+  const effectiveChange =
+    key === "theme"
+      ? isDarkTheme(next.theme) !== isDarkTheme(previous.theme)
+      : key === "accent"
+        ? next.accent !== previous.accent
+        : false
+  if (origin && effectiveChange && splashMotionAllowed(next)) {
+    const colors = probeSplashColors(next)
+    runSplashTransition({
+      origin,
+      personalityKey: key === "accent" ? next.accent : "theme",
+      fallbackColor: () => (key === "accent" ? colors.primary : colors.background),
+      ringColor: () => colors.primary,
+      ignoreOsReducedMotion: next.motion === "full",
+      apply: applyNow,
+    })
+  } else {
+    applyNow()
+  }
 }
 
-export function setWorkspacePreferences(patch: Partial<WorkspacePreferences>): void {
+export function setWorkspacePreferences(
+  patch: Partial<WorkspacePreferences>,
+  origin?: SplashPoint,
+): void {
   const previous = getWorkspacePreferences()
   const next = sanitize({ ...previous, ...patch }, previous)
   if (next === previous) return
   current = next
   persist(current)
-  applyWorkspacePreferences(current)
-  notify()
-  for (const key of Object.keys(patch) as Array<keyof WorkspacePreferences>) {
-    if (!Object.is(previous[key], next[key])) {
-      dispatchPreferenceChanged(key, next[key])
+  const applyNow = () => {
+    if (!current) return
+    applyWorkspacePreferences(current)
+    notify()
+    for (const key of Object.keys(patch) as Array<keyof WorkspacePreferences>) {
+      if (!Object.is(previous[key], next[key])) {
+        dispatchPreferenceChanged(key, next[key])
+      }
     }
+  }
+  const themeChanged = isDarkTheme(next.theme) !== isDarkTheme(previous.theme)
+  const accentChanged = next.accent !== previous.accent
+  if (origin && (themeChanged || accentChanged) && splashMotionAllowed(next)) {
+    const colors = probeSplashColors(next)
+    runSplashTransition({
+      origin,
+      personalityKey: accentChanged ? next.accent : "theme",
+      fallbackColor: () => (accentChanged ? colors.primary : colors.background),
+      ringColor: () => colors.primary,
+      ignoreOsReducedMotion: next.motion === "full",
+      apply: applyNow,
+    })
+  } else {
+    applyNow()
   }
 }
 

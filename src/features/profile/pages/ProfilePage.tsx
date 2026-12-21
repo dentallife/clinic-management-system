@@ -68,6 +68,7 @@ import {
   type TextSize,
   type ThemeMode,
 } from "@/shared/lib/preferences"
+import { splashOriginFromEvent } from "@/shared/lib/theme-splash"
 import {
   canNativePrompt,
   currentPlatform,
@@ -1287,7 +1288,9 @@ export function ProfilePage() {
                                 type="button"
                                 role="radio"
                                 aria-checked={selected}
-                                onClick={() => setWorkspacePreference("theme", mode)}
+                                onClick={(event) =>
+                                  setWorkspacePreference("theme", mode, splashOriginFromEvent(event))
+                                }
                                 className="group relative rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               >
                                 <span
@@ -1336,7 +1339,9 @@ export function ProfilePage() {
                               aria-checked={selected}
                               aria-label={accent.label}
                               title={accent.label}
-                              onClick={() => setWorkspacePreference("accent", accent.id)}
+                              onClick={(event) =>
+                                setWorkspacePreference("accent", accent.id, splashOriginFromEvent(event))
+                              }
                               className={cn(
                                 "flex h-full min-h-11 w-full items-center justify-center rounded-lg text-white shadow-elev-1 transition-[transform,box-shadow] duration-[var(--motion-press)] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                                 selected

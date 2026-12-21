@@ -90,6 +90,7 @@ import {
   useWorkspacePreferences,
   type ThemeMode,
 } from "@/shared/lib/preferences"
+import { splashOriginFromEvent } from "@/shared/lib/theme-splash"
 
 const SIDEBAR_WIDTH_KEY = "dentallife:sidebar-width"
 const SIDEBAR_COLLAPSED_KEY = "dentallife:sidebar-collapsed"
@@ -511,7 +512,9 @@ function SidebarAccountFooter({
                   type="button"
                   aria-pressed={active}
                   aria-label={`${option.label} theme`}
-                  onClick={() => setWorkspacePreference("theme", option.id)}
+                  onClick={(event) =>
+                    setWorkspacePreference("theme", option.id, splashOriginFromEvent(event))
+                  }
                   className={cn(
                     "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active

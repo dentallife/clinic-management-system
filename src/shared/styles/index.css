@@ -320,6 +320,49 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
+/* Liquid-splash theme/accent transitions (shared/lib/theme-splash.ts):
+   the incoming root snapshot is revealed through a circle expanding
+   from the click point while the outgoing snapshot recedes with a
+   hint of 3D depth — instead of a hard flash. Coordinates, radius
+   and duration arrive as custom properties set once by the runner
+   (never animated per-frame). Reduced-motion gating lives in JS
+   (app "Full" preference may override the OS setting), so no media
+   query kills this animation here. Transform/opacity/clip-path
+   only; will-change scoped to the active transition. */
+.theme-splash-active::view-transition-old(root) {
+  animation: theme-splash-old var(--vt-splash-duration, 550ms) var(--ease-out) both;
+  transform-origin: var(--vt-splash-x, 50%) var(--vt-splash-y, 50%);
+  will-change: transform, opacity;
+}
+.theme-splash-active::view-transition-new(root) {
+  animation: theme-splash-new var(--vt-splash-duration, 550ms) var(--ease-out) both;
+  transform-origin: var(--vt-splash-x, 50%) var(--vt-splash-y, 50%);
+  will-change: transform, opacity;
+}
+@keyframes theme-splash-old {
+  from {
+    transform: perspective(1600px) rotateX(0deg) scale(1);
+    opacity: 1;
+  }
+  45% {
+    opacity: 1;
+  }
+  to {
+    transform: perspective(1600px) rotateX(1.2deg) scale(0.97);
+    opacity: 0;
+  }
+}
+@keyframes theme-splash-new {
+  from {
+    clip-path: circle(0px at var(--vt-splash-x, 50%) var(--vt-splash-y, 50%));
+    transform: perspective(1600px) rotateX(1deg) scale(var(--vt-splash-newscale, 0.985));
+  }
+  to {
+    clip-path: circle(var(--vt-splash-r, 150%) at var(--vt-splash-x, 50%) var(--vt-splash-y, 50%));
+    transform: perspective(1600px) rotateX(0deg) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
