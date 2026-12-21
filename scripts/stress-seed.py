@@ -74,14 +74,20 @@ select '26-' || lpad(g::text, 6, '0'),
   now()-(random()*1095)*interval '1 day', now()-(random()*30)*interval '1 day'
 from generate_series(1,{args.patients}) g""")
     print("patients ok")
-    q(f"""
+    # Chunked: pgmeta read-times-out on very large single INSERTs
+    # (425k rows at the 50k-patient tier); 50k-row batches stay fast.
+    done = 0
+    while done < args.past_appointments:
+        chunk = min(50_000, args.past_appointments - done)
+        q(f"""
 with pats as (select array_agg(id) as ids from public.patients where archived_at is null)
 insert into public.appointments (patient_id,start_at,end_at,status,reason,created_at,updated_at)
 select pats.ids[1+floor(random()*cardinality(pats.ids))::int], ts, ts+(30+floor(random()*4)::int*15)*interval '1 minute',
  (array['completed','completed','completed','completed','completed','completed','cancelled','cancelled','no_show','completed'])[1+floor(random()*10)::int],
  'Stress', now()-interval '1 day', now()-interval '1 day'
-from pats, (select now()-(random()*730)*interval '1 day' as ts from generate_series(1,{args.past_appointments}) g) s""")
-    print("past appointments ok")
+from pats, (select now()-(random()*730)*interval '1 day' as ts from generate_series(1,{chunk}) g) s""")
+        done += chunk
+        print(f"past appointments {done}/{args.past_appointments}")
     q(f"""
 with pats as (select array_agg(id) as ids from public.patients where archived_at is null)
 insert into public.appointments (patient_id,start_at,end_at,status,reason,created_at,updated_at)
@@ -93,14 +99,19 @@ from pats, (select ((d+slot*interval '15 minutes') at time zone 'Asia/Kolkata') 
     print("future appointments ok")
     q(f"insert into public.visits (patient_id,appointment_id,visited_at,chief_complaint,diagnosis,created_at,updated_at) select patient_id,id,start_at,'Tooth pain','Pulpitis',now(),now() from (select * from public.appointments where status='completed' order by random() limit {args.visits}) a")
     print("visits ok")
-    q(f"""
+    done = 0
+    while done < args.treatments:
+        chunk = min(50_000, args.treatments - done)
+        q(f"""
 with pats as (select array_agg(id) as ids from public.patients where archived_at is null)
 insert into public.treatments (patient_id,treatment_type,description,status,treatment_date,created_at,updated_at)
 select pats.ids[1+floor(random()*cardinality(pats.ids))::int],
  (array['RCT','Crown','Implants','Fillings','Scaling','Extraction','RPD','FPD','Braces / Aligners','Other'])[1+floor(random()*10)::int],
  'Stress treatment',(array['planned','in_progress','completed','completed'])[1+floor(random()*4)::int],
  current_date-(random()*365)::int, now()-interval '1 day', now()-interval '1 day'
-from pats, generate_series(1,{args.treatments}) g""")
+from pats, generate_series(1,{chunk}) g""")
+        done += chunk
+        print(f"treatments {done}/{args.treatments}")
     print("treatments ok")
     print(q("select (select count(*) from public.patients) patients, (select count(*) from public.appointments) appointments, (select count(*) from public.visits) visits, (select count(*) from public.treatments) treatments"))
 
