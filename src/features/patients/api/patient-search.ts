@@ -174,74 +174,6 @@ function applyPatientSearchPatterns<Q extends { or: (filters: string) => Q }>(
   return result
 }
 
-function normalizedOp(value: string): string {
-  return value.toUpperCase().replace(/[\s\-/]/g, "")
-}
-
-function phoneMatchesExactly(queryDigits: string, stored: string | null): boolean {
-  if (!stored || !queryDigits) return false
-  const storedDigits = phoneDigits(stored)
-  if (storedDigits === queryDigits) return true
-  return (
-    queryDigits.length >= 10 &&
-    storedDigits.length >= 10 &&
-    queryDigits.slice(-10) === storedDigits.slice(-10)
-  )
-}
-
-export interface RankablePatient {
-  op_number: string
-  full_name: string
-  phone: string | null
-  phone_secondary: string | null
-}
-
-/**
- * Deterministic relevance tiers over an already-fetched candidate set:
- * exact OP number, then exact phone (country-code-insensitive), then name
- * prefix, then name substring. Stable within a tier (input order kept).
- * No fuzzy matching — partial evidence never outranks exact identifiers.
- */
-export function rankPatientSearchResults<T extends RankablePatient>(
-  rows: T[],
-  rawQuery: string,
-): T[] {
-  const query = normalizeSearchText(rawQuery)
-  if (!query) return rows
-  const queryOp = normalizedOp(query)
-  const queryDigits = phoneDigits(query)
-  const queryName = query.toLowerCase()
-  const tierOf = (row: T): number => {
-    if (queryOp && normalizedOp(row.op_number) === queryOp) return 0
-    if (
-      phoneMatchesExactly(queryDigits, row.phone) ||
-      phoneMatchesExactly(queryDigits, row.phone_secondary)
-    ) {
-      return 1
-    }
-    const name = normalizeSearchText(row.full_name).toLowerCase()
-    if (name.startsWith(queryName)) return 2
-    const nameTokens = name.split(/[\s-]+/).filter(Boolean)
-    const qTokens = patientQueryTokens(query)
-    if (
-      qTokens.length > 0 &&
-      qTokens.every((token) =>
-        /\d/.test(token)
-          ? normalizedOp(row.op_number).includes(token) || (row.phone ? phoneDigits(row.phone).includes(token) : false)
-          : nameTokens.some((nameToken) => nameToken.startsWith(token)),
-      )
-    ) {
-      return 2
-    }
-    if (name.includes(queryName)) return 3
-    return 4
-  }
-  return rows
-    .map((row, index) => ({ row, index, tier: tierOf(row) }))
-    .sort((a, b) => a.tier - b.tier || a.index - b.index)
-    .map((entry) => entry.row)
-}
-
 export type PatientPrefillField = "phone" | "op_number" | "full_name"
 
 /**
@@ -318,102 +250,6 @@ export const supabasePatientSearchAdapter: PatientSearchAdapter = {
     if (error) throw error
     return count ?? 0
   },
-}
-
-export interface PatientDirectoryExtras {
-  last_visit_at: string | null
-  next_start_at: string | null
-  next_reason: string | null
-  /** Earliest unresolved scheduled appointment already past (derived). */
-  past_due_start_at: string | null
-  /** Number of unresolved past appointments (derived; never a stored status). */
-  past_due_count: number
-  has_active_treatment: boolean
-  active_treatment_type: string | null
-}
-
-/**
- * Batch directory enrichment (Phase 13.4.1): latest visit date and next
- * scheduled appointment per patient from two set-based queries total —
- * never per-row requests.
- */
-export async function loadPatientDirectoryExtras(
-  patientIds: string[],
-): Promise<Map<string, PatientDirectoryExtras>> {
-  const extras = new Map<string, PatientDirectoryExtras>()
-  if (!supabase || patientIds.length === 0) return extras
-  for (const id of patientIds) {
-    extras.set(id, {
-      last_visit_at: null,
-      next_start_at: null,
-      next_reason: null,
-      past_due_start_at: null,
-      past_due_count: 0,
-      has_active_treatment: false,
-      active_treatment_type: null,
-    })
-  }
-  const nowIso = new Date().toISOString()
-  const [visitsResult, appointmentsResult, pastResult, treatmentsResult] = await Promise.all([
-    supabase
-      .from("visits")
-      .select("patient_id, visited_at")
-      .in("patient_id", patientIds)
-      .order("visited_at", { ascending: false })
-      .limit(500),
-    supabase
-      .from("appointments")
-      .select("patient_id, start_at, reason")
-      .in("patient_id", patientIds)
-      .eq("status", "scheduled")
-      .gte("start_at", nowIso)
-      .order("start_at", { ascending: true })
-      .limit(500),
-    supabase
-      .from("appointments")
-      .select("patient_id, start_at")
-      .in("patient_id", patientIds)
-      .eq("status", "scheduled")
-      .lt("start_at", nowIso)
-      .order("start_at", { ascending: true })
-      .limit(500),
-    supabase
-      .from("treatments")
-      .select("patient_id, treatment_type, status")
-      .in("patient_id", patientIds)
-      .neq("status", "completed")
-      .limit(500),
-  ])
-  if (visitsResult.error) throw visitsResult.error
-  if (appointmentsResult.error) throw appointmentsResult.error
-  if (pastResult.error) throw pastResult.error
-  if (treatmentsResult.error) throw treatmentsResult.error
-  for (const row of visitsResult.data ?? []) {
-    const entry = extras.get(row.patient_id)
-    if (entry && entry.last_visit_at === null) entry.last_visit_at = row.visited_at
-  }
-  for (const row of appointmentsResult.data ?? []) {
-    const entry = extras.get(row.patient_id)
-    if (entry && entry.next_start_at === null) {
-      entry.next_start_at = row.start_at
-      entry.next_reason = row.reason
-    }
-  }
-  for (const row of pastResult.data ?? []) {
-    const entry = extras.get(row.patient_id)
-    if (entry) {
-      entry.past_due_count += 1
-      if (entry.past_due_start_at === null) entry.past_due_start_at = row.start_at
-    }
-  }
-  for (const row of treatmentsResult.data ?? []) {
-    const entry = extras.get(row.patient_id)
-    if (entry && !entry.has_active_treatment) {
-      entry.has_active_treatment = true
-      entry.active_treatment_type = row.treatment_type
-    }
-  }
-  return extras
 }
 
 export interface PalettePatientResult {
@@ -709,76 +545,6 @@ export async function loadPatientDirectoryRpc(params: {
   return { rows, totalCount }
 }
 
-/** Patient ids with an upcoming (future scheduled) appointment, bounded. */
-export async function loadUpcomingPatientIds(): Promise<string[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase
-    .from("appointments")
-    .select("patient_id")
-    .eq("status", "scheduled")
-    .gte("start_at", new Date().toISOString())
-    .limit(2000)
-  if (error) throw error
-  return [...new Set((data ?? []).map((r) => r.patient_id))]
-}
-
-/** Patient ids with a non-completed treatment, bounded. */
-export async function loadActiveTreatmentPatientIds(): Promise<string[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase
-    .from("treatments")
-    .select("patient_id")
-    .neq("status", "completed")
-    .limit(2000)
-  if (error) throw error
-  return [...new Set((data ?? []).map((r) => r.patient_id))]
-}
-
-/** Patient ids with an unresolved past (scheduled, already due) appointment, bounded. */
-export async function loadPastDuePatientIds(): Promise<string[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase
-    .from("appointments")
-    .select("patient_id")
-    .eq("status", "scheduled")
-    .lt("start_at", new Date().toISOString())
-    .limit(2000)
-  if (error) throw error
-  return [...new Set((data ?? []).map((r) => r.patient_id))]
-}
-
-/** Distinct patient ids with a visit inside [fromIso, toIso] (inclusive), bounded. */
-export async function loadPatientIdsWithVisitBetween(
-  fromIso: string,
-  toIso: string,
-): Promise<string[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase
-    .from("visits")
-    .select("patient_id")
-    .gte("visited_at", fromIso)
-    .lte("visited_at", toIso)
-    .limit(2000)
-  if (error) throw error
-  return [...new Set((data ?? []).map((r) => r.patient_id))]
-}
-
-/**
- * Active patient ids with no recorded visit (bounded id-only scans).
- * Returns the complement set used as an idIn membership filter.
- */
-export async function loadPatientIdsWithoutVisits(): Promise<string[]> {
-  if (!supabase) return []
-  const [patientsResult, visitsResult] = await Promise.all([
-    supabase.from("patients").select("id").is("archived_at", null).limit(5000),
-    supabase.from("visits").select("patient_id").limit(5000),
-  ])
-  if (patientsResult.error) throw patientsResult.error
-  if (visitsResult.error) throw visitsResult.error
-  const visited = new Set((visitsResult.data ?? []).map((r) => r.patient_id))
-  return (patientsResult.data ?? []).map((r) => r.id).filter((id) => !visited.has(id))
-}
-
 // ---------------------------------------------------------------------------
 // Command-palette patient index + clinical text search (search refactor).
 // The palette builds a MiniSearch index client-side from this minimal,
@@ -786,15 +552,6 @@ export async function loadPatientIdsWithoutVisits(): Promise<string[]> {
 // pg_trgm (search_clinical_text RPC), keeping PHI-heavy text off the
 // client index.
 // ---------------------------------------------------------------------------
-
-const PALETTE_PATIENT_SELECT =
-  "id, full_name, op_number, phone, phone_secondary, sex, date_of_birth, legacy_age_years, legacy_age_recorded_at, archived_at, updated_at"
-
-export interface PaletteIndexData {
-  rows: PalettePatientRow[]
-  lastVisitById: Map<string, number>
-  todayPatientIds: Set<string>
-}
 
 function kolkataTodayBounds(): { startIso: string; endIso: string } {
   const today = getTodayInKolkata()
@@ -825,63 +582,6 @@ export async function loadPalettePatientSearch(
   const { data, error } = await rpc
   if (error) throw error
   return (data ?? []) as unknown as PaletteServerRow[]
-}
-
-/**
- * Minimal patient dataset for the in-memory palette index, plus latest
- * visit per patient and today's scheduled-appointment patient ids.
- * Bounded at 5,000 patients (single-clinic scale); beyond that the
- * palette index covers the most recently updated slice.
- * @deprecated Palette UI now uses loadPalettePatientSearch; kept for
- * the recents/today warm path tests only.
- */
-export async function loadPalettePatientIndex(signal?: AbortSignal): Promise<PaletteIndexData> {
-  if (!supabase) throw new Error("Database client is not configured.")
-  const rows: PalettePatientRow[] = []
-  for (let offset = 0; offset < 5000; offset += 1000) {
-    let query = supabase
-      .from("patients")
-      .select(PALETTE_PATIENT_SELECT)
-      .order("updated_at", { ascending: false })
-      .order("id")
-      .range(offset, offset + 999)
-    if (signal) query = query.abortSignal(signal)
-    const { data, error } = await query
-    if (error) throw error
-    rows.push(...((data ?? []) as PalettePatientRow[]))
-    if (!data || data.length < 1000) break
-  }
-
-  const { startIso, endIso } = kolkataTodayBounds()
-  let visitsQuery = supabase
-    .from("visits")
-    .select("patient_id, visited_at")
-    .order("visited_at", { ascending: false })
-    .limit(5000)
-  if (signal) visitsQuery = visitsQuery.abortSignal(signal)
-  let todayQuery = supabase
-    .from("appointments")
-    .select("patient_id")
-    .eq("status", "scheduled")
-    .gte("start_at", startIso)
-    .lt("start_at", endIso)
-    .limit(2000)
-  if (signal) todayQuery = todayQuery.abortSignal(signal)
-  const [visitsResult, todayResult] = await Promise.all([visitsQuery, todayQuery])
-  if (visitsResult.error) throw visitsResult.error
-  if (todayResult.error) throw todayResult.error
-
-  const lastVisitById = new Map<string, number>()
-  for (const row of visitsResult.data ?? []) {
-    if (!lastVisitById.has(row.patient_id)) {
-      lastVisitById.set(row.patient_id, Date.parse(row.visited_at))
-    }
-  }
-  return {
-    rows,
-    lastVisitById,
-    todayPatientIds: new Set((todayResult.data ?? []).map((r) => r.patient_id)),
-  }
 }
 
 /** Today's appointments for the palette's empty-query group. */

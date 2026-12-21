@@ -1,17 +1,18 @@
-import MiniSearch from "minisearch"
 import { parsePhoneNumberFromString } from "libphonenumber-js/min"
 
 /**
- * Patient search engine for the command palette (Experience Polish):
- * intent routing -> inverted-index recall -> lexicographic tier ranking
- * with a bounded recency multiplier.
+ * Patient search helpers for the command palette (Experience Polish):
+ * intent routing, transliteration folding (highlighting here; the
+ * patient_palette_search RPC mirrors this fold for recall), and
+ * lexicographic tier ranking with a bounded recency multiplier over
+ * server-returned rows.
  *
  * Clinical-safety invariants:
  * - Digit-only queries NEVER fuzzy-match: OP numbers and phone digits
  *   match exact / prefix / suffix only, so a typo can never open the
  *   wrong record.
- * - Transliteration folding is retrieval-only; tier 2 uses unfolded
- *   prefix checks, so exact spellings always outrank folded ones.
+ * - Transliteration folding is highlight/retrieval-only; tier checks
+ *   use unfolded tokens so exact spellings always outrank folded ones.
  * - Non-Latin combining marks are preserved (only Latin diacritics in
  *   U+0300–U+036F are stripped), so Indic vowel signs survive.
  * - Archived patients are demoted, never hidden.
@@ -33,8 +34,9 @@ export function normalizeSearchBase(value: string): string {
 
 /**
  * Deterministic transliteration folding for Indian names. Order matters:
- * ksh before sh. Retrieval-only (MiniSearch processTerm); ranking tiers
- * compare unfolded tokens so exact spellings win.
+ * ksh before sh. Mirrored step-for-step by patient_search_fold in SQL
+ * (migration 20261221110000) for server recall; ranking tiers compare
+ * unfolded tokens so exact spellings win.
  */
 export function foldTransliteration(value: string): string {
   return normalizeSearchBase(value)
@@ -116,12 +118,6 @@ export interface ScoredPatientHit {
   score: number
 }
 
-export interface PatientSearchIndex {
-  ms: MiniSearch<PatientSearchDoc>
-  docs: PatientSearchDoc[]
-  byId: Map<string, PatientSearchDoc>
-}
-
 function ageLabel(row: PalettePatientRow, now: Date): string | null {
   if (row.date_of_birth) {
     const dob = new Date(row.date_of_birth)
@@ -196,6 +192,25 @@ export function paletteRowToDoc(row: PaletteServerDocRow, now = new Date()): Pat
  * client index used. Server order is updated_at desc; tiers reorder
  * exact identifiers first, recency breaks ties within a tier.
  */
+const FOURTEEN_DAYS_MS = 14 * 86_400_000
+
+function recencyBoost(doc: PatientSearchDoc, todayIds: ReadonlySet<string>, now: number): number {
+  const alpha = todayIds.has(doc.id) ? 0.6 : 0.3
+  if (!doc.lastVisit) return 1
+  return 1 + alpha * Math.exp(-(now - doc.lastVisit) / FOURTEEN_DAYS_MS)
+}
+
+function tokenCovered(token: string, doc: PatientSearchDoc): boolean {
+  if (/^\d+$/.test(token)) {
+    return (
+      doc.opDigits.includes(token) ||
+      doc.phone10.includes(token) ||
+      doc.op.toLowerCase().includes(token)
+    )
+  }
+  return doc.nameTokens.some((nameToken) => nameToken.startsWith(token))
+}
+
 export function scorePaletteServerHits(
   rows: readonly PaletteServerDocRow[],
   rawQuery: string,
@@ -227,124 +242,6 @@ export function scorePaletteServerHits(
     .sort((a, b) => a.tier - b.tier || b.score - a.score || a.index - b.index)
     .slice(0, limit)
     .map(({ doc, tier, score }) => ({ doc, tier, score }))
-}
-
-export function buildPatientIndex(
-  rows: PalettePatientRow[],
-  lastVisitById: Map<string, number>,
-): PatientSearchIndex {
-  const now = new Date()
-  const docs: PatientSearchDoc[] = rows.map((row) => {
-    const phone10 = nationalPhoneDigits(row.phone) || nationalPhoneDigits(row.phone_secondary)
-    const lastVisit = lastVisitById.get(row.id) ?? 0
-    const secondaryParts = [
-      `OP ${row.op_number}`,
-      [ageLabel(row, now), sexLabel(row.sex)].filter(Boolean).join(" "),
-      phone10 ? `••••${phone10.slice(-4)}` : null,
-      lastVisit ? `Last visit ${formatLastVisit(lastVisit)}` : "No visits yet",
-    ].filter(Boolean)
-    return {
-      id: row.id,
-      name: row.full_name,
-      op: row.op_number,
-      opDigits: row.op_number.replace(/\D/g, ""),
-      phone10,
-      phoneTail: phone10.slice(-4),
-      nameTokens: normalizeSearchBase(row.full_name)
-        .split(/[\s-]+/)
-        .filter((token) => token.length > 0 && !SEARCH_HONORIFICS.has(token)),
-      archived: Boolean(row.archived_at),
-      lastVisit,
-      secondaryLine: secondaryParts.join(" · "),
-    }
-  })
-
-  const ms = new MiniSearch<PatientSearchDoc>({
-    fields: ["name", "op", "phoneTail", "phone10"],
-    storeFields: ["id"],
-    processTerm: (term) => {
-      const folded = foldTransliteration(term)
-      return SEARCH_HONORIFICS.has(folded) ? null : folded
-    },
-    searchOptions: {
-      prefix: (term) => term.length >= 2,
-      fuzzy: (term) => (/\d/.test(term) ? 0 : term.length <= 3 ? 0 : term.length <= 7 ? 1 : 2),
-      combineWith: "AND",
-      boost: { op: 5, name: 2, phoneTail: 3, phone10: 3 },
-    },
-  })
-  ms.addAll(docs)
-  return { ms, docs, byId: new Map(docs.map((d) => [d.id, d])) }
-}
-
-const FOURTEEN_DAYS_MS = 14 * 86_400_000
-
-function recencyBoost(doc: PatientSearchDoc, todayIds: ReadonlySet<string>, now: number): number {
-  const alpha = todayIds.has(doc.id) ? 0.6 : 0.3
-  if (!doc.lastVisit) return 1
-  return 1 + alpha * Math.exp(-(now - doc.lastVisit) / FOURTEEN_DAYS_MS)
-}
-
-function tokenCovered(token: string, doc: PatientSearchDoc): boolean {
-  if (/^\d+$/.test(token)) {
-    return (
-      doc.opDigits.includes(token) ||
-      doc.phone10.includes(token) ||
-      doc.op.toLowerCase().includes(token)
-    )
-  }
-  return doc.nameTokens.some((nameToken) => nameToken.startsWith(token))
-}
-
-export function searchPatientIndex(
-  index: PatientSearchIndex,
-  rawQuery: string,
-  opts: { todayIds?: ReadonlySet<string>; now?: number; limit?: number } = {},
-): ScoredPatientHit[] {
-  const now = opts.now ?? Date.now()
-  const todayIds = opts.todayIds ?? new Set<string>()
-  const limit = opts.limit ?? 8
-  const q = rawQuery.trim()
-  if (!q) return []
-
-  // Stage 1 — identifier path: exact/prefix/suffix only, never fuzzy.
-  if (classifyPatientQuery(q) === "identifier") {
-    const digits = q.replace(/\D/g, "")
-    if (digits.length < 3) return []
-    const hits: ScoredPatientHit[] = []
-    for (const doc of index.docs) {
-      let tier = 9
-      if (doc.opDigits === digits) tier = 0
-      else if (doc.opDigits.startsWith(digits) || doc.opDigits.endsWith(digits)) tier = 1
-      else if (doc.phone10.endsWith(digits)) tier = 1
-      else if (doc.phone10.startsWith(digits)) tier = 2
-      if (tier >= 9) continue
-      const archivedPenalty = doc.archived ? 0.5 : 1
-      hits.push({ doc, tier, score: recencyBoost(doc, todayIds, now) * archivedPenalty })
-    }
-    return hits
-      .sort((a, b) => a.tier - b.tier || b.score - a.score || b.doc.lastVisit - a.doc.lastVisit)
-      .slice(0, limit)
-  }
-
-  // Stage 2 — recall via the inverted index (AND, folded, length-scaled fuzzy).
-  const minisearchHits = index.ms.search(q)
-  if (minisearchHits.length === 0) return []
-
-  // Stage 3 — lexicographic tiers, then bounded-recency score.
-  const qTokens = patientQueryTokens(q)
-  return minisearchHits
-    .map((hit) => {
-      const doc = index.byId.get(hit.id)
-      if (!doc) return null
-      const everyTokenPrefix = qTokens.length > 0 && qTokens.every((token) => tokenCovered(token, doc))
-      const tier = everyTokenPrefix ? 2 : 3
-      const archivedPenalty = doc.archived ? 0.5 : 1
-      return { doc, tier, score: hit.score * recencyBoost(doc, todayIds, now) * archivedPenalty }
-    })
-    .filter((hit): hit is ScoredPatientHit => hit !== null)
-    .sort((a, b) => a.tier - b.tier || b.score - a.score)
-    .slice(0, limit)
 }
 
 /**
