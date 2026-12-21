@@ -36,6 +36,7 @@ export default defineConfig({
       // Property-based invariant suites (tests/ root: cross-layer
       // imports by design, hence not under src/).
       "tests/*.property.test.ts",
+      "scripts/**/*.test.mjs",
     ],
     coverage: {
       provider: "v8",

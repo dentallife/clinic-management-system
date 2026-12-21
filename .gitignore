@@ -43,3 +43,4 @@ test-results/
 .playwright-build/
 GEMINI.md
 .claude/
+capacity-snapshot.json

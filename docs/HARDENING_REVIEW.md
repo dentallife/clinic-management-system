@@ -1,4 +1,4 @@
-# Hardening review — items for owner decision (2026-12-21, updated by Breakpoint II)
+# Hardening review — items for owner decision (2026-12-21, updated by Breakpoint III)
 
 **Resolved in Breakpoint II:** directory quick-filters now run
 server-side (`patient_directory` RPC; boundary-verified exact vs
@@ -16,6 +16,33 @@ calendar view switches, 200 date navigations, 60 palette cycles,
 50 feedback cycles, 200 directory filter changes — all completed,
 0 uncaught errors. Concurrency smoke: 40 parallel directory
 calls, 0 errors.
+
+**Resolved in Breakpoint III** (candidate `v1.11.0`, undeployed):
+palette transliteration folding restored server-side
+(`patient_search_fold`, migration `20261221110000`; `laxmi` recall
+verified live) and honorific-token parity in both search RPCs;
+`patient_directory` generic-plan blowup fixed (IN semi-joins +
+plpgsql literal-plan wrapper, `20261221120000` — past-due filter
+7.4 s/timeout → 16 ms at 25k REST). Boundaries verified at exact
+totals 0…5001 plus full 100k walks (`scripts/stress-boundaries.py`).
+Scale tiers 25k/50k/100k seeded and benchmarked; capacity/cost model
+in `docs/INFRASTRUCTURE_CAPACITY.md` with `audit:storage`,
+`audit:capacity`, `forecast:costs` tooling. Mutation concurrency
+(lost-update conflict, idempotent retry, slot exclusion) and offline
+save recovery verified live. Dead MiniSearch client index removed
+(~460 lines + dependency); initial JS unchanged vs v1.10.1
+(244,167 vs 244,163 B gz).
+
+**Open from Breakpoint III (needs your call):** production-build
+retained-heap growth ≈ +15 MB per dense calendar cycle in local
+WebKit (root cause unclassified — heap snapshots truncate in Ardia;
+DOM/listeners/timers/query-cache excluded by measurement). At
+production's current 21 appointments the retained tree is tiny;
+risk grows with dense calendar days. Options: Safari heap-snapshot
+session on a real profile, and/or virtualising the Agenda list
+(27k DOM nodes seeded). Palette fold search latency at scale
+(1.5 s @50k, 3.1 s @100k local) is the documented next optimisation
+(two-phase literal-then-fold); irrelevant at current production size.
 
 Everything below was **audited and deliberately not changed** —
 each needs your call, not mine.

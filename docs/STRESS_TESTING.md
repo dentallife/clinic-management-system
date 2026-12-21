@@ -107,6 +107,75 @@ by design; completed/cancelled rows are exempt).
   inconclusive); offline resilience verified via CDP offline +
   deterministic local grant-revoke instead.
 
+
+## Breakpoint III addendum (2026-12-21, candidate v1.11.0)
+
+Scale tiers actually seeded and measured on the local stack (REST medians,
+directory default 25-row page): 10k → 88 ms; 25k → 228 ms; 50k → 422 ms;
+100k → 836 ms. Full 100k walks distinct-exact under default and full_name
+sorts (98,000/98,000), upcoming exact vs reference (4,416), offset-beyond
+returns total with no rows. Exact-total boundaries
+0/1/99/100/101/1999/2000/2001/4999/5000/5001 all PASS via
+`scripts/stress-boundaries.py` (transactional archive-to-N + rollback;
+pagination walks, upcoming references, age filter, palette OP recall).
+1M/5M tiers: NOT RUN — pgmeta read-times-out on the 100k seed chunks
+(direct psql completes them; ~5 min per 250k appointments). Host limits
+are tooling/time, not database stability; growth past 100k is linear
+by measurement (see docs/INFRASTRUCTURE_CAPACITY.md).
+
+Defects found & fixed in III:
+
+| Sev | Issue | Fix |
+| --- | --- | --- |
+| P1 (at scale) | `patient_directory` generic-plan blowup: default page 1.1 s and past-due filter 7.4 s/timeout at 25k via REST (per-row correlated EXISTS probes) | IN semi-joins + plpgsql %L literal wrapper (migration `20261221120000`): 228 ms / 16 ms at 25k; 836 ms / 40 ms at 100k |
+| P2 | Palette transliteration recall lost in BP-II server move (`laxmi` → [] live) and honorific tokens filtered results in both RPCs | `patient_search_fold` + trigram index + honorific guards (migration `20261221110000`); one-edit residues (muhammad→mohammed) documented as not recalled |
+| P3 | Seed script pgmeta timeouts ≥50k tiers | chunked inserts in `stress-seed.py` |
+
+Concurrency (live, two sessions, local): simultaneous patient saves with
+the same expected revision → winner ok, loser `conflict` with current
+snapshot (no lost update); same-operationId retry → ok at same revision
+(idempotent). Simultaneous appointment booking of one slot via
+`save_appointment_tx` → one created, other rejected 400/23P01 exclusion
+constraint. 20 parallel directory reads at 100k: 20/20 HTTP 200, worst
+latency 8.4 s under local contention (single-clinic concurrency is far
+lower; recorded as observed local-stack behaviour).
+
+Network recovery (production build, CDP offline): patient phone edit
+saved while offline → explicit "not saved yet" toast, form preserved,
+database unchanged (verified REST: revision unchanged); reconnect +
+retry → saved 200, revision +1. PASS.
+
+Interaction storm at 100k (production build): 15 route clicks, 20 date
+navigations, 8 view switches, 12 palette open/Escape cycles, 5 palette
+searches, 5 feedback cycles, 6 directory filter clicks — 0 failures,
+0 uncaught errors. (Palette searches in the scripted storm used
+synthetic input events that do not reliably trigger the debounced
+search; palette recall itself is verified by REST benchmarks at every
+tier and a manual UI fill: `laxmi` → 8 Lakshmi hits.)
+
+Production memory: **FAIL — retained-heap growth not fixed.**
+Production-build heap floor after forced GC climbs ≈ +15 MB per mixed
+cycle (Today→Patients→Calendar Day/Week/Month/Agenda→Today):
+11.1 → 25.6 → 41.0 → 56.1 MB over 3 cycles, reproduced with Ardia
+clicks, in-page clicks, a fresh script tab, and raw CDP input events.
+Excluded as holders by measurement: in-document DOM (returns to 545),
+React Query cache (identical 26 queries / 3.6 MB JSON every round),
+window/document listeners by type (no net accumulation), timers.
+A WeakRef probe showed a detached Agenda card element surviving forced
+GC while its fiber was collected. Heap-snapshot classification was
+blocked: Ardia truncates CDP snapshot chunks at 1 Mi events. Likely
+owner follow-up: capture a Safari Web Inspector heap snapshot on a
+real profile, or virtualise the Agenda list (27,662 DOM nodes for the
+seeded 14-day range; peaks 166–226 MB local). Production today has
+21 appointments total, so the retained subtree at real scale is far
+smaller than in this seeded arena — severity is driven by dense
+calendar data, not patient count.
+
+v1.10.1 comparison (same 100k local dataset): initial JS identical
+(244,167 vs 244,163 B gz, modulepreload set); directory totals exact
+in current build; palette `laxmi` hits in both (v1.10.1 via 5,000-cap
+client index, current via uncapped RPC).
+
 ## Reproduce (local arena)
 
 1. Start a container runtime (Docker Desktop/OrbStack, or Podman
@@ -114,7 +183,8 @@ by design; completed/cancelled rows are exempt).
 2. `supabase start` in a worktree (applies all migrations).
 3. Create a local admin via the Auth admin API + `staff` row insert
    (pattern: `tests/e2e/auth-helper.ts`).
-4. Seed with deterministic SQL respecting the appointment invariants
+4. Seed with `scripts/stress-seed.py` (add `--reset`; chunked inserts,
+   finish >50k tiers via direct psql if pgmeta times out) respecting the appointment invariants
    above (Mon–Sat, 09:00–20:00 IST, 15-min alignment, scheduled =
    sequential unique slots, non-archived patients).
 5. `VITE_SUPABASE_URL=http://127.0.0.1:<api-port> VITE_SUPABASE_ANON_KEY=<local anon> VITE_POSTHOG_KEY= npx vite --port 5173`

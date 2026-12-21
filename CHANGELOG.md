@@ -5,6 +5,53 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions are SemVer tags on the exact deployed commit (see
 [Release procedure](docs/RELEASE_PROCEDURE.md)).
 
+## v1.11.0 — scalable patient search (Breakpoint II + III hardening)
+
+### Added
+
+- **Exact patient directory at any scale**: quick filters (Upcoming,
+  Active treatments, past-due, no-visits), search, age and date filters
+  now run server-side with exact totals — counts no longer cap at
+  client fetch limits, and pagination is exact at 100k patients
+  (verified boundary-by-boundary, including 0/1/99…5001 totals).
+- **Command-palette patient search without the 5,000-patient cap**,
+  including transliteration variants (`laxmi` finds Lakshmi,
+  `sreenivasan` finds Srinivasan) restored server-side.
+- Capacity tooling and record: `docs/INFRASTRUCTURE_CAPACITY.md`,
+  `npm run audit:storage`, `npm run audit:capacity`,
+  `npm run forecast:costs`.
+
+### Changed
+
+- Directory default page at 25k patients: ~1.1 s → ~0.23 s (local REST);
+  past-due filter: timeouts → ~16 ms. Palette/directory results are
+  identical in shape to v1.10.x; honorific prefixes (`dr`, `mr`) in
+  searches no longer filter results out.
+- Removed the client-side patient search index (~460 lines and the
+  `minisearch` dependency); initial JS unchanged vs v1.10.1.
+
+### Fixed
+
+- Search recall regression from the Breakpoint II server move:
+  transliteration variants and honorific-prefixed queries now match
+  again. One-edit spelling residues (e.g. `muhammad` for Mohammed)
+  are documented as not recalled.
+
+### Deployment notes (owner-gated; do not deploy from this entry alone)
+
+1. Apply migrations in order — `20261221090000_patient_directory_search`,
+   `20261221110000_palette_search_fold`,
+   `20261221120000_directory_plan_fix` — via linked `supabase migration up`
+   before the frontend. All are additive `CREATE OR REPLACE` functions
+   plus one trigram index; the live v1.10.1 frontend does not call the
+   new RPCs, so the window is safe in either order.
+2. Smoke: authenticated `patient_directory` totals vs independent
+   counts; palette searches `lakshmi` and `laxmi`; anon RPC calls
+   must be denied (401/42501).
+3. Deploy frontend, tag the exact deployed commit `v1.11.0`.
+   Rollback: redeploy previous frontend; migrations are additive and
+   may remain (old build ignores the new functions).
+
 ## v1.1.0 — interactive calendar, onboarding, final-audit cleanup
 
 ### Added

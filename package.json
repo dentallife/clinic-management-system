@@ -25,7 +25,10 @@
     "seed:stress": "python3 scripts/stress-seed.py",
     "benchmark:database": "python3 scripts/stress-benchmark.py",
     "arch:check": "node scripts/check-arch-boundaries.mjs",
-    "verify": "npm run lint && npm run arch:check && npm run typecheck && npm test && npm run build && npm audit --omit=dev"
+    "verify": "npm run lint && npm run arch:check && npm run typecheck && npm test && npm run build && npm audit --omit=dev",
+    "audit:storage": "node scripts/audit-storage.mjs",
+    "audit:capacity": "node scripts/audit-capacity.mjs",
+    "forecast:costs": "node scripts/forecast-costs.mjs"
   },
   "engines": {
     "node": ">=26.14.0 <27",
